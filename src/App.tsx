@@ -552,7 +552,7 @@ export interface Patient {
   dietNote: string;
 }
 
-const PRESCRIPTION_SUB_TABS = ['검사 처방', '영상 검사', '약물 지시', '처치/시술', '진료 지시', '컨설트', '기타'];
+const PRESCRIPTION_SUB_TABS = ['P-Set', '슬립', 'Anti'];
 
 const PRESCRIPTION_STATUSES = [
   { name: '요청함', color: '#FFFFFF', textColor: 'black' },
@@ -1187,78 +1187,9 @@ const TabButton: React.FC<{ label: string, count: number, active: boolean, onCli
   </div>
 );
 
-const InputField = ({ label, value, onChange, readOnly = false, labelWidth = "w-20" }: { label: string, value?: string | number, onChange?: (val: string) => void, readOnly?: boolean, labelWidth?: string }) => (
-  <div className="flex items-center gap-4">
-    <span className={`${labelWidth} font-bold text-sm text-gray-700 shrink-0`}>{label}</span>
-    <input 
-      type="text" 
-      value={value || ''} 
-      onChange={(e) => onChange?.(e.target.value)}
-      readOnly={readOnly}
-      spellCheck={false}
-      className="flex-1 border-b border-black px-1 py-0.5 text-sm focus:outline-none"
-    />
-  </div>
-);
-
-const UnderlineInputField = ({ label, value, onChange, unit, labelWidth = "w-24", placeholder = "" }: { label: string, value: string, onChange: (v: string) => void, unit?: string, labelWidth?: string, placeholder?: string }) => (
-  <div className="flex items-center gap-2 text-[14px]">
-    <span className={`${labelWidth} font-bold shrink-0`}>{label}</span>
-    <input 
-      type="text" 
-      value={value || ''} 
-      onChange={(e) => onChange(e.target.value)} 
-      placeholder={placeholder}
-      className="flex-1 border-b border-black focus:outline-none h-8 bg-transparent"
-      spellCheck={false}
-    />
-    {unit && <span className="text-[12px] font-bold shrink-0 w-14">{unit}</span>}
-  </div>
-);
-
-const SectionHeader = ({ label }: { label: string }) => (
-  <div className="bg-[#A6A6A6] text-black px-4 py-2 rounded-md font-bold block w-full text-[16px] mb-4">
+const SectionHeader = ({ label, widthClass = "w-full" }: { label: string, widthClass?: string }) => (
+  <div className={`bg-[#A6A6A6] text-black px-4 py-2 rounded-md font-bold block ${widthClass} text-[16px] mb-4`}>
     {label}
-  </div>
-);
-
-const AutoHeightTextarea = ({ value, onChange, placeholder, className, minHeight = '64px' }: any) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const adjustHeight = () => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.max(textareaRef.current.scrollHeight, parseInt(minHeight))}px`;
-    }
-  };
-
-  useEffect(() => {
-    adjustHeight();
-  }, [value]);
-
-  return (
-    <textarea
-      ref={textareaRef}
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      spellCheck="false"
-      className={`${className} overflow-hidden resize-none`}
-      style={{ minHeight }}
-    />
-  );
-};
-
-const EditableSummary = ({ label, value, onChange }: { label: string, value: string, onChange: (val: string) => void }) => (
-  <div className="flex items-center gap-1">
-    <span>{label}:</span>
-    <input 
-      type="text" 
-      value={value} 
-      onChange={(e) => onChange(e.target.value)}
-      spellCheck="false"
-      className="border-b border-black focus:outline-none bg-transparent px-1 min-w-[50px]"
-    />
   </div>
 );
 
@@ -1486,6 +1417,9 @@ export default function App() {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPatientModal, setShowPatientModal] = useState(false);
+  const [showPatientSearchModal, setShowPatientSearchModal] = useState(false);
+  const [patientSearchModalQuery, setPatientSearchModalQuery] = useState('');
+  const [queryCategory, setQueryCategory] = useState<'환자 기록' | '약물' | '진단코드'>('환자 기록');
   const [activeTab, setActiveTab] = useState<TabType>('none');
   const [prescriptionSubTab, setPrescriptionSubTab] = useState<string>(PRESCRIPTION_SUB_TABS[0]);
   const [labSubTab, setLabSubTab] = useState<string>('V/S 체크');
@@ -1519,6 +1453,97 @@ export default function App() {
   const [selectedLabItem, setSelectedLabItem] = useState<string>('CBC');
   const [showCalculator, setShowCalculator] = useState(false);
   const [printType, setPrintType] = useState<TabType | null>(null);
+  const [isRecordEditable, setIsRecordEditable] = useState(false);
+
+  const checkEditable = () => {
+    if (!isRecordEditable) {
+      alert("기록 수정 모드가 잠겨 있습니다. 상단의 [기록 수정] 버튼을 먼저 켜주세요.");
+      return false;
+    }
+    return true;
+  };
+
+  const InputField = ({ label, value, onChange, readOnly, labelWidth = "w-20" }: { label: string, value?: string | number, onChange?: (val: string) => void, readOnly?: boolean, labelWidth?: string }) => {
+    const isRO = readOnly !== undefined ? readOnly : !isRecordEditable;
+    return (
+      <div className="flex items-center gap-4">
+        <span className={`${labelWidth} font-bold text-sm text-gray-700 shrink-0`}>{label}</span>
+        <input 
+          type="text" 
+          value={value || ''} 
+          onChange={(e) => onChange?.(e.target.value)}
+          readOnly={isRO}
+          spellCheck={false}
+          className={`flex-1 border-b border-black px-1 py-0.5 text-sm focus:outline-none ${isRO ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+        />
+      </div>
+    );
+  };
+
+  const UnderlineInputField = ({ label, value, onChange, unit, labelWidth = "w-24", placeholder = "", readOnly }: any) => {
+    const isRO = readOnly !== undefined ? readOnly : !isRecordEditable;
+    return (
+      <div className="flex items-center gap-2 text-[14px]">
+        <span className={`${labelWidth} font-bold shrink-0`}>{label}</span>
+        <input 
+          type="text" 
+          value={value || ''} 
+          onChange={(e) => onChange(e.target.value)} 
+          placeholder={placeholder}
+          readOnly={isRO}
+          className={`flex-1 border-b border-black focus:outline-none h-8 bg-transparent ${isRO ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+          spellCheck={false}
+        />
+        {unit && <span className="text-[12px] font-bold shrink-0 w-14">{unit}</span>}
+      </div>
+    );
+  };
+
+  const AutoHeightTextarea = ({ value, onChange, placeholder, className, minHeight = '64px', readOnly }: any) => {
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const isRO = readOnly !== undefined ? readOnly : !isRecordEditable;
+
+    const adjustHeight = () => {
+      if (textareaRef.current) {
+        textareaRef.current.style.height = 'auto';
+        textareaRef.current.style.height = `${Math.max(textareaRef.current.scrollHeight, parseInt(minHeight))}px`;
+      }
+    };
+
+    useEffect(() => {
+      adjustHeight();
+    }, [value]);
+
+    return (
+      <textarea
+        ref={textareaRef}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        readOnly={isRO}
+        spellCheck="false"
+        className={`${className} overflow-hidden resize-none ${isRO ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+        style={{ minHeight }}
+      />
+    );
+  };
+
+  const EditableSummary = ({ label, value, onChange, readOnly }: { label: string, value: string, onChange: (val: string) => void, readOnly?: boolean }) => {
+    const isRO = readOnly !== undefined ? readOnly : !isRecordEditable;
+    return (
+      <div className="flex items-center gap-1">
+        <span>{label}:</span>
+        <input 
+          type="text" 
+          value={value} 
+          onChange={(e) => onChange(e.target.value)}
+          readOnly={isRO}
+          spellCheck="false"
+          className={`border-b border-black focus:outline-none bg-transparent px-1 min-w-[50px] ${isRO ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+        />
+      </div>
+    );
+  };
   const lastSyncedIdRef = useRef<string | null>(null);
   const [prescriptionBtnPos, setPrescriptionBtnPos] = useState<'left' | 'table_top'>(() => {
     try {
@@ -2082,8 +2107,15 @@ export default function App() {
   };
 
   const updateField = (field: keyof Patient, value: any) => {
+    if (!checkEditable()) return;
+    const nowStr = new Date().toISOString().slice(0, 10);
+    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
     setFormData(prev => {
-      const newData = { ...prev, [field]: value };
+      const newData = { 
+        ...prev, 
+        [field]: value,
+        lastModified: { time: nowStr, name: authorName }
+      };
       
       // Automatic Ward Assignment Logic
       if (field === 'room') {
@@ -2236,6 +2268,7 @@ export default function App() {
   };
 
   const addSoapBlock = () => {
+    if (!checkEditable()) return;
     const field = 
       activeTab === 'er' ? 'erSoapBlocks' : 
       activeTab === 'surgery' ? 'surgerySoapBlocks' :
@@ -2244,13 +2277,19 @@ export default function App() {
       activeTab === 'other_record' ? 'otherRecordSoapBlocks' :
       activeTab === 'nursing' ? 'nursingSoapBlocks' :
       'soapBlocks';
+    const nowStr = new Date().toISOString().slice(0, 10);
+    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
     setFormData(prev => ({
       ...prev,
-      [field]: [...(prev[field] as SoapBlock[]), { s: '', o: '', a: '', p: '' }]
+      [field]: [...(prev[field] as SoapBlock[]), { 
+        s: '', o: '', a: '', p: '', 
+        lastModified: { time: nowStr, name: authorName } 
+      }]
     }));
   };
 
   const updateSoapBlock = (index: number, field: keyof SoapBlock, value: string) => {
+    if (!checkEditable()) return;
     const blockField = 
       activeTab === 'er' ? 'erSoapBlocks' : 
       activeTab === 'surgery' ? 'surgerySoapBlocks' :
@@ -2259,17 +2298,24 @@ export default function App() {
       activeTab === 'other_record' ? 'otherRecordSoapBlocks' :
       activeTab === 'nursing' ? 'nursingSoapBlocks' :
       'soapBlocks';
+    const nowStr = new Date().toISOString().slice(0, 10);
+    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
     setFormData(prev => {
       const newBlocks = [...(prev[blockField] as SoapBlock[])];
       newBlocks[index] = { 
         ...newBlocks[index], 
-        [field]: value
+        [field]: value,
+        lastModified: {
+          time: nowStr,
+          name: authorName
+        }
       };
       return { ...prev, [blockField]: newBlocks };
     });
   };
 
   const removeSoapBlock = (index: number) => {
+    if (!checkEditable()) return;
     const blockField = 
       activeTab === 'er' ? 'erSoapBlocks' : 
       activeTab === 'surgery' ? 'surgerySoapBlocks' :
@@ -2286,6 +2332,7 @@ export default function App() {
   };
 
   const duplicateSoapBlock = (index: number) => {
+    if (!checkEditable()) return;
     const blockField = 
       activeTab === 'er' ? 'erSoapBlocks' : 
       activeTab === 'surgery' ? 'surgerySoapBlocks' :
@@ -2294,12 +2341,14 @@ export default function App() {
       activeTab === 'other_record' ? 'otherRecordSoapBlocks' :
       activeTab === 'nursing' ? 'nursingSoapBlocks' :
       'soapBlocks';
+    const nowStr = new Date().toISOString().slice(0, 10);
+    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
     setFormData(prev => {
       const newBlocks = [...(prev[blockField] as SoapBlock[])];
       const newBlock = { ...newBlocks[index] };
       newBlock.lastModified = {
-        time: new Date().toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        name: ACCOUNTS[loginId]?.name || loginId
+        time: nowStr,
+        name: authorName
       };
       newBlocks.splice(index + 1, 0, newBlock);
       return { ...prev, [blockField]: newBlocks };
@@ -3585,11 +3634,13 @@ export default function App() {
 
   const renderSoapSection = (blocks: SoapBlock[], noteValue: string, noteField: string, examValue?: string, examField?: string) => (
     <>
-      <div className="border-2 border-black flex flex-col flex-1 min-h-0 overflow-y-auto bg-white">
-        <div className="bg-[#999] text-white px-4 py-1 font-bold sticky top-0 z-10">
-          SOAP
+      <div className="border-2 border-black flex flex-col flex-1 min-h-0 overflow-y-auto bg-white p-3 gap-2">
+        <div className="sticky top-0 z-10 bg-white pb-1 shrink-0">
+          <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-[3px] border-solid border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
+            SOAP
+          </div>
         </div>
-        <div className="p-2 flex flex-col gap-4">
+        <div className="w-full flex flex-col gap-4">
           {blocks.map((block, idx) => (
             <div key={idx} className="border-2 border-black bg-white shadow-sm shrink-0">
               <table className="w-full border-collapse">
@@ -3644,20 +3695,30 @@ export default function App() {
             onChange={(e: any) => updateField(noteField as keyof Patient, e.target.value)}
             placeholder="여기에 자유롭게 기록하세요..."
             className="w-full p-2 focus:outline-none block" 
-            minHeight="400px"
+            minHeight="350px"
           />
+          <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black">
+            {formData.lastModified?.time || new Date().toISOString().slice(0, 10)} 작성자: {formData.lastModified?.name || ACCOUNTS[loginId]?.name || loginId || '관리자'}
+          </div>
         </div>
       </div>
       {examField !== undefined && (
-        <div className="border-2 border-black flex flex-col flex-1 min-h-0 overflow-y-auto bg-white">
-          <div className="bg-[#999] text-white px-4 py-1 font-bold sticky top-0 z-10">EXAM</div>
-          <div className="p-2 flex flex-col">
+        <div className="border-2 border-black flex flex-col flex-1 min-h-0 overflow-y-auto bg-white p-3 gap-2">
+          <div className="sticky top-0 z-10 bg-white pb-1 shrink-0">
+            <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-solid border-[3px] border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
+              EXAM
+            </div>
+          </div>
+          <div className="w-full flex flex-col">
             <AutoHeightTextarea 
               value={examValue}
               onChange={(e: any) => updateField(examField as keyof Patient, e.target.value)}
               className="w-full p-2 focus:outline-none block" 
               minHeight="200px"
             />
+            <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black mt-2">
+              {formData.lastModified?.time || new Date().toISOString().slice(0, 10)} 작성자: {formData.lastModified?.name || ACCOUNTS[loginId]?.name || loginId || '관리자'}
+            </div>
           </div>
         </div>
       )}
@@ -3671,7 +3732,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="환자정보" />
+        <SectionHeader label="환자정보" widthClass="w-[125px] text-center" />
         <div className="flex flex-col gap-3 px-1">
           <UnderlineInputField label="차트번호" value={formData.chartNo} onChange={(v) => updateField('chartNo', v)} />
           <UnderlineInputField label="병실" value={formData.room} onChange={(v) => updateField('room', v)} />
@@ -3726,7 +3787,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="SOAP" />
+        <SectionHeader label="SOAP" widthClass="w-[125px] text-center" />
         <div className="flex flex-col gap-4 px-1">
           <div className="flex flex-col gap-1">
             <span className="text-[15px] font-bold">Subjective</span>
@@ -3768,7 +3829,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="V / S" />
+        <SectionHeader label="V / S" widthClass="w-[125px] text-center" />
         <div className="flex flex-col gap-3 px-1">
           <UnderlineInputField label="HR" value={formData.hr} onChange={(v) => updateField('hr', v)} unit="bpm" />
           <UnderlineInputField label="RR" value={formData.rr} onChange={(v) => updateField('rr', v)} unit="회/min" />
@@ -3786,7 +3847,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="Day" />
+        <SectionHeader label="Day" widthClass="w-[125px] text-center" />
         <div className="flex flex-col gap-3 px-1">
           <div className="flex items-center gap-2">
             <span className="w-20 font-bold shrink-0">HOD -</span>
@@ -3802,7 +3863,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="Diagnosis" />
+        <SectionHeader label="Diagnosis" widthClass="w-[125px] text-center" />
         <div className="flex flex-col gap-3 px-1">
           <div className="flex items-center gap-2">
             <span className="w-28 font-bold shrink-0">주진단코드 -</span>
@@ -3886,7 +3947,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="진료정보" />
+        <SectionHeader label="진료정보" widthClass="w-[125px] text-center" />
         <div className="flex flex-col gap-3 px-1">
           <UnderlineInputField 
             label="진료과" 
@@ -3944,7 +4005,7 @@ export default function App() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <SectionHeader label="Progress" />
+        <SectionHeader label="Progress" widthClass="w-[125px] text-center" />
         <button 
           onClick={addSoapBlock}
           className="border-2 border-black bg-[#D9D9D9] h-32 flex items-center justify-center text-xl font-bold text-center p-4 hover:bg-gray-300 transition-colors"
@@ -6075,183 +6136,252 @@ export default function App() {
   };
 
   const renderDoctorPrescriptionDashboard = () => {
-    const items = [
-      { id: 'general', title: 'General Order', icon: ClipboardList, color: 'bg-blue-500' },
-      { id: 'medication', title: 'Medication Instruction', icon: Pill, color: 'bg-green-500' },
-      { id: 'lab', title: 'Lab / Imaging Plan', icon: FlaskConical, color: 'bg-purple-500' },
-      { id: 'treatment', title: 'Treatment Plan', icon: Stethoscope, color: 'bg-red-500' },
-      { id: 'consult', title: 'Consult Order', icon: Users, color: 'bg-indigo-500' },
-      { id: 'chemo', title: '항암 처방 (Chemotherapy)', icon: FlaskConical, color: 'bg-pink-500' },
-      { id: 'special', title: 'Special Order', icon: Star, color: 'bg-yellow-500' },
-      { id: 'modification', title: 'Modification based on progress', icon: TrendingUp, color: 'bg-orange-500' },
-      { id: 'history', title: 'Doctor\'s Order History', icon: History, color: 'bg-gray-500' },
-    ];
-
     return (
-      <div className="flex-1 p-8 bg-gray-100 overflow-y-auto font-['Gulim','굴림',sans-serif]">
-        <div className="max-w-6xl mx-auto">
-          <h2 className="text-2xl font-black mb-8 border-b-4 border-black pb-2 flex items-center gap-2">
-            <ClipboardList size={32} /> 의사처방 (Doctor's Prescription)
-          </h2>
+      <div className="flex-1 p-6 bg-gray-100 overflow-y-auto font-['Gulim','굴림',sans-serif] text-sm">
+        <div className="max-w-6xl mx-auto bg-white border-2 border-black p-6 shadow-[6px_6px_0_0_rgba(0,0,0,1)] flex flex-col gap-6">
           
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
-            {items.map((item) => (
-              <div key={item.id} className="bg-white border-4 border-black p-10 shadow-[10px_10px_0_0_rgba(0,0,0,1)] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[5px_5px_0_0_rgba(0,0,0,1)] transition-all flex flex-col min-h-[400px]">
-                <div className="flex justify-between items-start mb-6">
-                  <div className={`${item.color} w-20 h-20 rounded-full flex items-center justify-center border-4 border-black`}>
-                    <item.icon className="text-white" size={40} />
-                  </div>
-                  {item.id !== 'history' && (
-                    <button 
-                      onClick={() => setActiveOrderForm(item.id)}
-                      className="bg-black text-white p-2 hover:bg-gray-800 transition-colors border-2 border-black"
-                    >
-                      <Plus size={28} />
-                    </button>
-                  )}
-                </div>
-                <h3 className="font-black text-2xl mb-4">{item.title}</h3>
-                <p className="text-base text-gray-600 font-bold mb-6 flex-1">처방 및 지시사항을 관리합니다.</p>
-                
-                {activeOrderForm === item.id && (
-                  <div className="mt-4 pt-4 border-t-2 border-black space-y-3">
-                    {item.id === 'chemo' ? (
-                      <div className="flex flex-col gap-4">
-                        <div className="flex items-center gap-4 bg-gray-50 p-2 border-2 border-black">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs">Height:</span>
-                            <input 
-                              type="text" 
-                              value={formData.height} 
-                              onChange={(e) => updateField('height', e.target.value)}
-                              className="w-12 border-b border-black bg-transparent text-center font-bold text-xs"
-                            />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs">Weight:</span>
-                            <input 
-                              type="text" 
-                              value={formData.weight} 
-                              onChange={(e) => updateField('weight', e.target.value)}
-                              className="w-12 border-b border-black bg-transparent text-center font-bold text-xs"
-                            />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs text-[#000080]">BSA:</span>
-                            <span className="font-black text-sm text-[#000080]">
-                              {(() => {
-                                const h = parseFloat(formData.height);
-                                const w = parseFloat(formData.weight);
-                                if (isNaN(h) || isNaN(w) || h <= 0 || w <= 0) return '0.00';
-                                return Math.sqrt((h * w) / 3600).toFixed(2);
-                              })()}
-                            </span>
-                          </div>
-                        </div>
-                        <table className="w-full border-collapse border border-black text-[10px]">
-                          <thead>
-                            <tr className="bg-gray-200">
-                              <th className="border border-black p-1">Cycle</th>
-                              <th className="border border-black p-1">Day</th>
-                              <th className="border border-black p-1">Drug</th>
-                              <th className="border border-black p-1">Dose</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {formData.regimenRows.map((row, i) => (
-                              <tr key={i}>
-                                {row.map((cell, j) => (
-                                  <td key={j} className="border border-black p-0">
-                                    <input 
-                                      type="text" 
-                                      value={cell} 
-                                      onChange={(e) => updateRegimenCell(i, j, e.target.value)}
-                                      className="w-full h-full bg-transparent px-1 focus:outline-none"
-                                    />
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        <button onClick={addRegimenRow} className="bg-gray-200 border border-black text-[10px] font-bold py-1">행 추가</button>
-                      </div>
-                    ) : (
-                      <RichEditor 
-                        height="100px"
-                        placeholder="처방 내용을 입력하세요..."
-                        value={orderInputs[item.id] || ''}
-                        onChange={(val) => setOrderInputs(prev => ({ ...prev, [item.id]: val }))}
-                      />
-                    )}
-                    <div className="flex justify-end gap-2">
-                      <button onClick={() => setActiveOrderForm(null)} className="text-[11px] font-bold underline">취소</button>
-                      <button 
-                        onClick={() => {
-                          let content = '';
-                          if (item.id === 'chemo') {
-                            const bsa = Math.sqrt((parseFloat(formData.height) * parseFloat(formData.weight)) / 3600).toFixed(2);
-                            content = `[Chemo Order] BSA: ${bsa}m²\n` + formData.regimenRows.map(r => r.join(' | ')).filter(r => r.trim() !== '|||').join('\n');
-                          } else {
-                            content = orderInputs[item.id] || '';
-                          }
-
-                          if (content && content.trim()) {
-                            const newOrder = {
-                              date: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }),
-                              type: item.title,
-                              content: content.trim(),
-                              status: 'Active'
-                            };
-                            const newOrdersList = [newOrder, ...(formData.recentOrders || [])];
-                            updateField('recentOrders', newOrdersList);
-                            handleSave({ recentOrders: newOrdersList });
-                            setOrderInputs(prev => ({ ...prev, [item.id]: '' }));
-                            setActiveOrderForm(null);
-                          }
-                        }}
-                        className="bg-black text-white px-3 py-1 text-[11px] font-bold"
-                      >
-                        처방 추가
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
+          {/* Top Bar: Search & Calculators */}
+          <div className="flex items-center justify-between bg-[#E0E0E0] p-3 border-2 border-black">
+            <div className="flex items-center gap-2 flex-1 max-w-md">
+              <span className="font-bold text-xs shrink-0">환자조회</span>
+              <input 
+                type="text" 
+                placeholder="환자 또는 차트번호를 입력하세요" 
+                value={chemoSearchQuery}
+                onChange={(e) => setChemoSearchQuery(e.target.value)}
+                className="flex-1 border border-black px-2 py-1 bg-white text-xs focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={() => setShowWeightCalcModal(true)} className="bg-gray-200 border border-black px-3 py-1 font-bold text-xs hover:bg-gray-300">체중별 용량 계산기</button>
+              <button onClick={() => setShowCalculator(true)} className="bg-gray-200 border border-black px-3 py-1 font-bold text-xs hover:bg-gray-300">일반 계산기</button>
+              <button onClick={() => setShowBsaCalcModal(true)} className="bg-gray-200 border border-black px-3 py-1 font-bold text-xs hover:bg-gray-300">BSA 계산기</button>
+              <button onClick={() => setShowBmiCalcModal(true)} className="bg-gray-200 border border-black px-3 py-1 font-bold text-xs hover:bg-gray-300">BMI 계산기</button>
+            </div>
           </div>
 
-          <div className="mt-12 bg-white border-4 border-black p-6 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
-            <h3 className="font-black text-xl mb-4 border-b-2 border-black pb-2">최근 처방 내역 (Recent Orders)</h3>
-            <table className="w-full border-collapse text-sm">
+          {/* Patient Details Banner */}
+          <div className="border-2 border-black p-4 bg-gray-50 flex flex-col gap-3">
+            <div className="grid grid-cols-6 gap-3 text-xs font-bold items-center">
+              <div className="flex items-center gap-1 col-span-2 border border-black bg-white p-1.5">
+                <span className="text-gray-600">환자명 / 차트번호:</span>
+                <span className="text-black font-black">{formData.name || '-'}</span>
+                <span>/</span>
+                <span className="text-black">{formData.chartNo || '-'}</span>
+              </div>
+              <div className="flex items-center gap-1 col-span-2 border border-black bg-white p-1.5">
+                <span className="text-gray-600">담당교수 / 전공의:</span>
+                <span>{formData.assignedProfessor || formData.doctor || '상이'}</span>
+                <span>/</span>
+                <span>상이</span>
+              </div>
+              <div className="flex items-center gap-1 border border-black bg-white p-1.5">
+                <span className="text-gray-600">입원일:</span>
+                <span>{formData.admissionDate || '2026.03.22'}</span>
+              </div>
+              <div className="flex items-center gap-1 border border-black bg-white p-1.5">
+                <span className="text-gray-600">연령:</span>
+                <span>{formData.age || '만 42세'}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-6 gap-3 text-xs font-bold items-center">
+              <div className="flex items-center gap-1 border border-black bg-white p-1.5">
+                <span className="text-gray-600">혈액형:</span>
+                <span>{formData.bloodType || 'A (+)'}</span>
+              </div>
+              <div className="flex items-center gap-1 border border-black bg-white p-1.5">
+                <span className="text-gray-600">체중 / 키:</span>
+                <span>{formData.weight || '47'}kg</span>
+                <span>/</span>
+                <span>{formData.height || '164'}cm</span>
+              </div>
+              <div className="flex items-center gap-1 border-2 border-red-500 bg-red-50 p-1.5 col-span-2">
+                <span className="text-red-600 font-black">BSA =</span>
+                <span className="text-red-600 font-black text-sm">
+                  {(() => {
+                    const h = parseFloat(formData.height);
+                    const w = parseFloat(formData.weight);
+                    if (isNaN(h) || isNaN(w) || h <= 0 || w <= 0) return '1.46';
+                    return Math.sqrt((h * w) / 3600).toFixed(2);
+                  })()}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 border border-black bg-white p-1.5">
+                <span className="text-gray-600">용량 / 횟수:</span>
+                <span className="text-gray-400">용량 / 횟수</span>
+              </div>
+              <div className="flex items-center gap-1 border border-black bg-white p-1.5">
+                <span className="text-gray-600">1회 용량 / 농도:</span>
+                <span className="text-gray-400">1회 용량 / 농도</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Patient List Table */}
+          <div className="border-2 border-black overflow-x-auto max-h-48">
+            <table className="w-full border-collapse text-xs text-center">
               <thead>
-                <tr className="bg-gray-100 border-b-2 border-black">
-                  <th className="p-2 text-left border-r-2 border-black">일시</th>
-                  <th className="p-2 text-left border-r-2 border-black">구분</th>
-                  <th className="p-2 text-left border-r-2 border-black">처방 내용</th>
-                  <th className="p-2 text-left">상태</th>
+                <tr className="bg-gray-200 border-b-2 border-black font-bold">
+                  <th className="border-r border-black p-1.5">환자명</th>
+                  <th className="border-r border-black p-1.5">차트번호</th>
+                  <th className="border-r border-black p-1.5">혈액형</th>
+                  <th className="border-r border-black p-1.5">체중</th>
+                  <th className="border-r border-black p-1.5">키</th>
+                  <th className="border-r border-black p-1.5">연령</th>
+                  <th className="border-r border-black p-1.5">BSA</th>
+                  <th className="border-r border-black p-1.5">사용약물</th>
+                  <th className="p-1.5">횟수</th>
                 </tr>
               </thead>
               <tbody>
-                {formData.recentOrders && formData.recentOrders.length > 0 ? (
-                  formData.recentOrders.map((order, idx) => (
-                    <tr key={idx} className="border-b border-gray-300">
-                      <td className="p-2 border-r-2 border-black">{order.date}</td>
-                      <td className="p-2 border-r-2 border-black">{order.type}</td>
-                      <td className="p-2 border-r-2 border-black font-bold">{order.content}</td>
-                      <td className="p-2">
-                        <span className="bg-green-100 text-green-800 px-2 py-0.5 rounded-full text-[11px] font-bold">{order.status}</span>
-                      </td>
+                {patients.filter(p => !chemoSearchQuery || p.name.includes(chemoSearchQuery) || p.chartNo.includes(chemoSearchQuery)).map((p) => {
+                  const h = parseFloat(p.height);
+                  const w = parseFloat(p.weight);
+                  const bsaVal = (!isNaN(h) && !isNaN(w) && h > 0 && w > 0) ? Math.sqrt((h * w) / 3600).toFixed(2) : (p.chartNo === '830324001' ? '1.46' : (p.chartNo === '941115001' ? '1.36' : ''));
+                  const isSelected = selectedPatientId === p.id;
+                  return (
+                    <tr 
+                      key={p.id} 
+                      onClick={() => {
+                        setSelectedPatientId(p.id);
+                        setFormData(p);
+                      }}
+                      className={`border-b border-black cursor-pointer hover:bg-blue-50 ${isSelected ? 'bg-blue-100 font-bold text-blue-900' : ''}`}
+                    >
+                      <td className="border-r border-black p-1.5">{p.name}</td>
+                      <td className="border-r border-black p-1.5">{p.chartNo}</td>
+                      <td className="border-r border-black p-1.5">{p.bloodType || 'A (+)'}</td>
+                      <td className="border-r border-black p-1.5">{p.weight ? `${p.weight}kg` : ''}</td>
+                      <td className="border-r border-black p-1.5">{p.height ? `${p.height}cm` : ''}</td>
+                      <td className="border-r border-black p-1.5">{p.age || '만 42세'}</td>
+                      <td className="border-r border-black p-1.5 text-red-600 font-black">{bsaVal}</td>
+                      <td className="border-r border-black p-1.5 text-left px-2">{p.dx || ''}</td>
+                      <td className="p-1.5">1회</td>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={4} className="p-4 text-center text-gray-500">최근 처방 내역이 없습니다.</td>
-                  </tr>
-                )}
+                  );
+                })}
               </tbody>
             </table>
           </div>
+
+          {/* Regimen Table ("처방 레지멘 상세") */}
+          <div className="flex flex-col gap-2">
+            <div className="flex justify-between items-center bg-[#E0E0E0] border-2 border-black px-3 py-2">
+              <span className="font-bold text-xs">처방 레지멘 상세 (칸 안에서 엔터[Enter]를 누르면 새 칸이 자동 추가됩니다)</span>
+              <button 
+                onClick={addRegimenRow} 
+                className="bg-black text-white px-3 py-1 text-xs font-bold border border-black hover:bg-gray-800"
+              >
+                + 칸 추가
+              </button>
+            </div>
+            <table className="w-full border-collapse border-2 border-black text-xs">
+              <thead>
+                <tr className="bg-gray-200 border-b-2 border-black text-center font-bold">
+                  <th className="border-r border-black p-2 w-28">Cycle</th>
+                  <th className="border-r border-black p-2 w-28">Day</th>
+                  <th className="border-r border-black p-2">Drug</th>
+                  <th className="border-r border-black p-2 w-72">Dose</th>
+                  <th className="p-2 w-16">삭제</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formData.regimenRows && formData.regimenRows.map((row, i) => (
+                  <tr key={i} className="border-b border-black">
+                    <td className="border-r border-black p-0 h-9 text-center">
+                      <input 
+                        type="text" 
+                        value={row[0]} 
+                        onChange={(e) => updateRegimenCell(i, 0, e.target.value)}
+                        readOnly={!isRecordEditable}
+                        placeholder={`Cycle ${i+1}`}
+                        className={`w-full h-full bg-transparent text-center focus:outline-none ${!isRecordEditable ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                      />
+                    </td>
+                    <td className="border-r border-black p-0 h-9 text-center">
+                      <input 
+                        type="text" 
+                        value={row[1]} 
+                        onChange={(e) => updateRegimenCell(i, 1, e.target.value)}
+                        readOnly={!isRecordEditable}
+                        placeholder={`D${i+1}`}
+                        className={`w-full h-full bg-transparent text-center focus:outline-none ${!isRecordEditable ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                      />
+                    </td>
+                    <td className="border-r border-black p-0 h-9">
+                      <input 
+                        type="text" 
+                        value={row[2]} 
+                        onChange={(e) => updateRegimenCell(i, 2, e.target.value)}
+                        readOnly={!isRecordEditable}
+                        placeholder="약물명 (약물조회 버튼 활용 가능)"
+                        className={`w-full h-full bg-transparent px-2 focus:outline-none ${!isRecordEditable ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                      />
+                    </td>
+                    <td className="border-r border-black p-0 h-9">
+                      <input 
+                        type="text" 
+                        value={row[3]} 
+                        onChange={(e) => updateRegimenCell(i, 3, e.target.value)}
+                        readOnly={!isRecordEditable}
+                        placeholder="용량 (예: 175 mg/m²)"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addRegimenRow();
+                          }
+                        }}
+                        className={`w-full h-full bg-transparent px-2 focus:outline-none ${!isRecordEditable ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                      />
+                    </td>
+                    <td className="p-0 text-center">
+                      <button 
+                        onClick={() => {
+                          if (!checkEditable()) return;
+                          const newRows = formData.regimenRows.filter((_, idx) => idx !== i);
+                          updateField('regimenRows', newRows);
+                        }}
+                        className="text-gray-500 hover:text-red-600 font-bold px-2 py-1"
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Footer & Submit Button */}
+          <div className="flex items-center justify-between pt-4 border-t-2 border-black text-xs">
+            <span className="text-gray-600 italic">
+              * [기록 추가하기]를 누르면 해당 환자의 항암 처방이 저장되며 일반 처방표에는 별도 기록되지 않습니다.
+            </span>
+            <button 
+              onClick={() => {
+                if (!checkEditable()) return;
+                const bsa = Math.sqrt((parseFloat(formData.height) * parseFloat(formData.weight)) / 3600).toFixed(2);
+                const content = `[항암 처방] BSA: ${bsa}m²\n` + formData.regimenRows.map(r => r.join(' | ')).filter(r => r.trim() !== '|||').join('\n');
+                if (content.trim()) {
+                  const newOrder = {
+                    date: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }),
+                    type: '항암',
+                    content: content.trim(),
+                    status: 'Active'
+                  };
+                  const newOrdersList = [newOrder, ...(formData.recentOrders || [])];
+                  updateField('recentOrders', newOrdersList);
+                  handleSave({ recentOrders: newOrdersList });
+                  alert('항암 처방이 기록되었습니다.');
+                }
+              }}
+              className="bg-[#C0C0C0] text-black px-6 py-2 font-black text-sm border-2 border-black hover:bg-gray-300 shadow-[2px_2px_0_0_rgba(0,0,0,1)]"
+            >
+              기록 추가하기
+            </button>
+          </div>
+
         </div>
       </div>
     );
@@ -7354,66 +7484,38 @@ export default function App() {
 
               {/* Prescription Action Buttons */}
               <div className={`flex mb-1 ${prescriptionBtnPos === 'left' ? 'justify-start' : 'justify-end'}`}>
-                <div className={`flex flex-col gap-1 ${prescriptionBtnPos === 'left' ? 'items-start' : 'items-end'}`}>
-                  <div className={`flex gap-1 flex-wrap ${prescriptionBtnPos === 'left' ? 'justify-start' : 'justify-end'}`}>
-                    {['슬립', '검사', '약물', '처치', '진료', '퇴원', '항암', '기타'].map(btn => (
-                      <button 
-                        key={btn}
-                        onClick={() => {
-                          if (btn === '항암') {
-                            openChemoModal();
-                          }
-                          const newRecord: PrescriptionTableItem = {
-                            id: Date.now().toString(),
-                            memo: '',
-                            memoChecked: false,
-                            cp: '',
-                            wardRoom: '',
-                            patientName: '',
-                            patientNo: '',
-                            genderAge: '',
-                            deptDoctorDx: '',
-                            color: '#ffffff',
-                            category: btn,
-                            prescriptionContent: ''
-                          };
-                          setGlobalPrescriptionRecords(prev => [...prev, newRecord]);
-                        }}
-                        className={`text-white px-3 py-1 text-xs font-bold border border-black min-w-[50px] shadow-sm active:translate-y-px ${
-                          btn === '항암' ? 'bg-[#485669] hover:bg-[#384454]' : 'bg-[#5c6978] hover:bg-[#4d5968]'
-                        }`}
-                      >
-                        {btn}
-                      </button>
-                    ))}
-                  </div>
-                  <div className={`flex gap-1 flex-wrap ${prescriptionBtnPos === 'left' ? 'justify-start' : 'justify-end'}`}>
-                    {['Set', 'P-Set', 'Anti', 'CAP', 'T-A', 'T-P', '접종', '예약', '협진'].map(btn => (
-                      <button 
-                        key={btn}
-                        onClick={() => {
-                          const newRecord: PrescriptionTableItem = {
-                            id: Date.now().toString(),
-                            memo: '',
-                            memoChecked: false,
-                            cp: '',
-                            wardRoom: '',
-                            patientName: '',
-                            patientNo: '',
-                            genderAge: '',
-                            deptDoctorDx: '',
-                            color: '#ffffff',
-                            category: btn,
-                            prescriptionContent: ''
-                          };
-                          setGlobalPrescriptionRecords(prev => [...prev, newRecord]);
-                        }}
-                        className="bg-[#5c6978] text-white px-3 py-1 text-xs font-bold hover:bg-[#4d5968] border border-black min-w-[50px] shadow-sm active:translate-y-px"
-                      >
-                        {btn}
-                      </button>
-                    ))}
-                  </div>
+                <div className={`flex gap-1 flex-wrap ${prescriptionBtnPos === 'left' ? 'justify-start' : 'justify-end'}`}>
+                  {['Set', 'P-Set', '슬립', 'Anti', 'CAP', 'T-A', 'T-P', '접종', '예약', '협진', '항암'].map(btn => (
+                    <button 
+                      key={btn}
+                      onClick={() => {
+                        if (btn === '항암') {
+                          openChemoModal();
+                          return;
+                        }
+                        const newRecord: PrescriptionTableItem = {
+                          id: Date.now().toString(),
+                          memo: '',
+                          memoChecked: false,
+                          cp: '',
+                          wardRoom: '',
+                          patientName: '',
+                          patientNo: '',
+                          genderAge: '',
+                          deptDoctorDx: '',
+                          color: '#ffffff',
+                          category: btn,
+                          prescriptionContent: ''
+                        };
+                        setGlobalPrescriptionRecords(prev => [...prev, newRecord]);
+                      }}
+                      className={`text-white px-3 py-1 text-xs font-bold border border-black min-w-[50px] shadow-sm active:translate-y-px ${
+                        btn === '항암' ? 'bg-[#485669] hover:bg-[#384454]' : 'bg-[#5c6978] hover:bg-[#4d5968]'
+                      }`}
+                    >
+                      {btn}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -9411,20 +9513,52 @@ export default function App() {
         {!['의사처방', '간호', '지원부서', '활성창'].includes(activeTopMenu) && (
           <div className="flex items-center justify-between px-4 py-2.5">
             <div className="flex items-center gap-2">
-              <HeaderButton 
-                icon={Save} 
-                label={isSaving ? "저장 중..." : "저장"} 
-                onClick={() => handleSave()} 
-                color={isSaving ? "text-gray-400" : "text-black"} 
-                borderColor="border-transparent"
-                disabled={isSaving}
-              />
-              <HeaderButton icon={Trash2} label="삭제" color="text-black" borderColor="border-transparent" onClick={handleDelete} />
-              <HeaderButton icon={X} label="종료" color="text-black" borderColor="border-transparent" onClick={() => {
-                setSelectedPatientId(null);
-                setFormData(INITIAL_FORM_DATA);
-                setActiveTab('none');
-              }} />
+              <button 
+                onClick={() => setShowPatientSearchModal(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#9e9e9e] border border-gray-600 rounded text-white font-bold text-xs shadow-sm hover:bg-[#8e8e8e] transition-colors cursor-pointer"
+              >
+                <div className="w-5 h-5 bg-white border border-black flex items-center justify-center p-0.5 rounded-sm">
+                  <span className="text-[10px]">🖼️</span>
+                </div>
+                <span>조회</span>
+              </button>
+              <div className="relative">
+                <button 
+                  onClick={() => setShowPrintMenu(!showPrintMenu)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#9e9e9e] border border-gray-600 rounded text-white font-bold text-xs shadow-sm hover:bg-[#8e8e8e] transition-colors"
+                >
+                  <div className="w-5 h-5 bg-white border border-black flex items-center justify-center p-0.5 rounded-sm">
+                    <Printer size={12} className="text-black" />
+                  </div>
+                  <span>출력</span>
+                </button>
+                {showPrintMenu && (
+                  <div className="absolute top-10 left-0 bg-white border-2 border-black shadow-lg z-50 w-48 py-1 max-h-[400px] overflow-y-auto font-gulim">
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('admission')}>입원기록지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('er')}>응급기록지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('surgery')}>수술처치기록지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('consult')}>협진의뢰기록지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('discharge')}>퇴원요약지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('lab')}>검사결과지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('other_record')}>기타기록지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('other_hospital')}>타병원기록지 출력</button>
+                    <button className="w-full text-left px-4 py-2 hover:bg-gray-100 font-bold text-sm text-black" onClick={() => handlePrint('prescription')}>처방기록지 출력</button>
+                  </div>
+                )}
+              </div>
+              <button 
+                onClick={() => {
+                  setSelectedPatientId(null);
+                  setFormData(INITIAL_FORM_DATA);
+                  setActiveTab('none');
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#9e9e9e] border border-gray-600 rounded text-white font-bold text-xs shadow-sm hover:bg-[#8e8e8e] transition-colors"
+              >
+                <div className="w-5 h-5 bg-red-600 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-inner">
+                  ✕
+                </div>
+                <span>종료</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-1">
@@ -9484,6 +9618,17 @@ export default function App() {
                 color="text-black" 
                 bgColor="bg-gray-200" 
                 onClick={() => setActiveTopMenu('제증명 관리')} 
+              />
+              <HeaderButton 
+                label={isRecordEditable ? "수정 중" : "기록 수정"} 
+                color="text-black" 
+                bgColor="bg-gray-200" 
+                borderColor="border-gray-400"
+                onClick={() => {
+                  const next = !isRecordEditable;
+                  setIsRecordEditable(next);
+                  alert(next ? "기록 수정 모드가 활성화되었습니다. 이제 기록을 수정할 수 있습니다." : "기록 수정 모드가 잠겼습니다.");
+                }} 
               />
               <HeaderButton 
                 label="임시저장" 
@@ -10089,6 +10234,140 @@ export default function App() {
               >
                 저장
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPatientSearchModal && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 font-['Gulim','굴림',sans-serif]">
+          <div className="bg-[#f0f0f0] w-[750px] border-2 border-black shadow-[8px_8px_0_0_rgba(0,0,0,1)] flex flex-col overflow-hidden">
+            {/* Magenta Header */}
+            <div className="bg-[#ff00ff] text-white px-4 py-1.5 flex items-center justify-between border-b-2 border-black shrink-0">
+              <span className="font-bold text-sm">조회</span>
+              <div className="flex items-center gap-1">
+                <button className="text-white hover:bg-black/10 px-1 font-bold text-xs">-</button>
+                <button className="text-white hover:bg-black/10 px-1 font-bold text-xs">□</button>
+                <button onClick={() => setShowPatientSearchModal(false)} className="text-white hover:bg-black/10 px-1 font-bold text-xs">X</button>
+              </div>
+            </div>
+
+            {/* Top Search Bar */}
+            <div className="p-3 bg-[#e0e0e0] border-b-2 border-black flex items-center gap-3">
+              <select 
+                value={queryCategory} 
+                onChange={(e) => setQueryCategory(e.target.value as any)}
+                className="border-2 border-black px-3 py-1.5 text-xs font-bold bg-white focus:outline-none w-36"
+              >
+                <option value="환자 기록">환자 기록</option>
+                <option value="약물">약물</option>
+                <option value="진단코드">진단코드</option>
+              </select>
+              <div className="flex-1 relative flex items-center">
+                <input 
+                  type="text"
+                  value={patientSearchModalQuery}
+                  onChange={(e) => setPatientSearchModalQuery(e.target.value)}
+                  placeholder=""
+                  className="w-full border-2 border-black px-3 py-1.5 text-xs bg-white focus:outline-none pr-8"
+                  autoFocus
+                />
+                <span className="absolute right-2 text-black font-bold">🔍</span>
+              </div>
+            </div>
+
+            {/* Results Table */}
+            <div className="border-2 border-black m-3 max-h-[380px] overflow-y-auto bg-white">
+              {queryCategory === '환자 기록' && (
+                <table className="w-full border-collapse text-xs text-center">
+                  <thead className="bg-[#ff00ff] text-white font-bold sticky top-0 border-b-2 border-black">
+                    <tr>
+                      <th className="border-r border-black p-2 w-20">차트번호</th>
+                      <th className="border-r border-black p-2 w-20">환자명</th>
+                      <th className="border-r border-black p-2 w-20">성별/나이</th>
+                      <th className="border-r border-black p-2 w-24">진료과</th>
+                      <th className="border-r border-black p-2 w-24">병동/병실</th>
+                      <th className="border-r border-black p-2 w-24">입원경과일</th>
+                      <th className="p-2">진단명</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {patients.filter(p => {
+                      const q = patientSearchModalQuery.toLowerCase();
+                      return !q || p.name.toLowerCase().includes(q) || p.chartNo.toLowerCase().includes(q);
+                    }).map((p) => (
+                      <tr 
+                        key={p.id}
+                        onClick={() => {
+                          setSelectedPatientId(p.id);
+                          setShowPatientSearchModal(false);
+                          setPatientSearchModalQuery('');
+                        }}
+                        className="border-b border-black hover:bg-blue-100 cursor-pointer"
+                      >
+                        <td className="border-r border-black p-2 font-bold">{p.chartNo}</td>
+                        <td className="border-r border-black p-2 font-bold">{p.name}</td>
+                        <td className="border-r border-black p-2">{p.gender} / {p.age}</td>
+                        <td className="border-r border-black p-2">{p.dept}</td>
+                        <td className="border-r border-black p-2">{p.room || p.ward}</td>
+                        <td className="border-r border-black p-2">D+1</td>
+                        <td className="p-2 text-left px-2">{p.dx}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {queryCategory === '약물' && (
+                <table className="w-full border-collapse text-xs text-center">
+                  <thead className="bg-[#ff00ff] text-white font-bold sticky top-0 border-b-2 border-black">
+                    <tr>
+                      <th className="border-r border-black p-2 w-20">약물번호</th>
+                      <th className="border-r border-black p-2 w-28">약물명</th>
+                      <th className="border-r border-black p-2 w-28">약물성분</th>
+                      <th className="border-r border-black p-2 w-28">약물 성능</th>
+                      <th className="border-r border-black p-2 w-28">용도</th>
+                      <th className="p-2">처방코드</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      { id: 'M001', name: 'Aspirin Tab. 100mg', ingredient: 'Aspirin', effect: '항혈소판제', usage: '혈전 예방', code: 'ASP100' },
+                      { id: 'M002', name: 'Metformin Tab. 500mg', ingredient: 'Metformin', effect: '혈당강하제', usage: '당뇨병 치료', code: 'MET500' },
+                      { id: 'M003', name: 'Lipitor Tab. 20mg', ingredient: 'Atorvastatin', effect: '고지혈증치료제', usage: '콜레스테롤 저하', code: 'LIP20' },
+                      { id: 'M004', name: 'Norvasc Tab. 5mg', ingredient: 'Amlodipine', effect: '칼슘채널차단제', usage: '고혈압 치료', code: 'NOR5' },
+                    ].filter(m => !patientSearchModalQuery || m.name.toLowerCase().includes(patientSearchModalQuery.toLowerCase()) || m.ingredient.toLowerCase().includes(patientSearchModalQuery.toLowerCase())).map((m, idx) => (
+                      <tr key={idx} className="border-b border-black hover:bg-blue-100 cursor-pointer">
+                        <td className="border-r border-black p-2 font-bold">{m.id}</td>
+                        <td className="border-r border-black p-2 font-bold text-left px-2">{m.name}</td>
+                        <td className="border-r border-black p-2 text-left px-2">{m.ingredient}</td>
+                        <td className="border-r border-black p-2">{m.effect}</td>
+                        <td className="border-r border-black p-2">{m.usage}</td>
+                        <td className="p-2 font-mono">{m.code}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {queryCategory === '진단코드' && (
+                <table className="w-full border-collapse text-xs text-center">
+                  <thead className="bg-[#ff00ff] text-white font-bold sticky top-0 border-b-2 border-black">
+                    <tr>
+                      <th className="border-r border-black p-2 w-32">진단코드</th>
+                      <th className="p-2 text-left px-4">진단명</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {DX_CODES.filter(d => d.code && (!patientSearchModalQuery || d.code.toLowerCase().includes(patientSearchModalQuery.toLowerCase()) || d.name.toLowerCase().includes(patientSearchModalQuery.toLowerCase()))).map((d, idx) => (
+                      <tr key={idx} className="border-b border-black hover:bg-blue-100 cursor-pointer">
+                        <td className="border-r border-black p-2 font-bold">{d.code}</td>
+                        <td className="p-2 text-left px-4">{d.name}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
