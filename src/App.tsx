@@ -174,6 +174,52 @@ export interface SoapBlock {
   };
 }
 
+export interface NoteBoxItem {
+  id: string;
+  content: string;
+  lastModified?: {
+    time: string;
+    name: string;
+    isCustomAuthor?: boolean;
+  };
+}
+
+export interface SavedMemo {
+  id: string;
+  title: string;
+  content: string;
+  patientName?: string;
+  chartNo?: string;
+  author: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportCalendarEvent {
+  id: string;
+  date: string;
+  title: string;
+  author: string;
+  createdAt: string;
+}
+
+export interface DrugItem {
+  id: string;
+  name: string;
+  ingredient: string;
+  effect: string;
+  usage: string;
+  code: string;
+  isCustom?: boolean;
+}
+
+const DEFAULT_DRUGS: DrugItem[] = [
+  { id: 'M001', name: 'Aspirin Tab. 100mg', ingredient: 'Aspirin', effect: '항혈소판제', usage: '혈전 예방', code: 'ASP100' },
+  { id: 'M002', name: 'Metformin Tab. 500mg', ingredient: 'Metformin', effect: '혈당강하제', usage: '당뇨병 치료', code: 'MET500' },
+  { id: 'M003', name: 'Lipitor Tab. 20mg', ingredient: 'Atorvastatin', effect: '고지혈증치료제', usage: '콜레스테롤 저하', code: 'LIP20' },
+  { id: 'M004', name: 'Norvasc Tab. 5mg', ingredient: 'Amlodipine', effect: '칼슘채널차단제', usage: '고혈압 치료', code: 'NOR5' },
+];
+
 export interface NursingRecord {
   occurTime: string;
   occurPlace: string;
@@ -301,7 +347,12 @@ export interface Patient {
   admissionDate: string;
   soapNote: string;
   soapBlocks: SoapBlock[];
+  soapBoxes?: NoteBoxItem[];
   exam: string;
+  examBoxes?: NoteBoxItem[];
+  lastModified?: { time: string; name: string; isCustomAuthor?: boolean };
+  soapLastModified?: { time: string; name: string; isCustomAuthor?: boolean };
+  examLastModified?: { time: string; name: string; isCustomAuthor?: boolean };
   labRows: string[][];
   regimenRows: string[][];
   erVS: string;
@@ -875,7 +926,9 @@ const INITIAL_FORM_DATA: Patient = {
   admissionDate: '',
   soapNote: '',
   soapBlocks: [],
+  soapBoxes: [],
   exam: '',
+  examBoxes: [],
   labRows: Array(10).fill(0).map(() => Array(12).fill('')),
   regimenRows: Array(4).fill(0).map(() => Array(4).fill('')),
   erVS: '',
@@ -1407,6 +1460,37 @@ const UnderlineInput = ({ label, value, onChange, width = "w-full", placeholder 
   </div>
 );
 
+const getKoreaDateString = (d: Date = new Date()): string => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const year = parts.find(p => p.type === 'year')?.value || '2026';
+  const month = parts.find(p => p.type === 'month')?.value || '01';
+  const day = parts.find(p => p.type === 'day')?.value || '01';
+  return `${year}-${month}-${day}`;
+};
+
+const getKoreaDateTimeString = (d: Date = new Date()): string => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const year = parts.find(p => p.type === 'year')?.value || '2026';
+  const month = parts.find(p => p.type === 'month')?.value || '01';
+  const day = parts.find(p => p.type === 'day')?.value || '01';
+  const hour = parts.find(p => p.type === 'hour')?.value || '00';
+  const minute = parts.find(p => p.type === 'minute')?.value || '00';
+  return `${year}-${month}-${day} ${hour === '24' ? '00' : hour}:${minute}`;
+};
+
 export default function App() {
   const [activeTopMenu, setActiveTopMenu] = useState<string>('E.M.R');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -1454,6 +1538,66 @@ export default function App() {
   const [showCalculator, setShowCalculator] = useState(false);
   const [printType, setPrintType] = useState<TabType | null>(null);
   const [isRecordEditable, setIsRecordEditable] = useState(false);
+  const [showMemoModal, setShowMemoModal] = useState(false);
+  const [savedMemos, setSavedMemos] = useState<SavedMemo[]>(() => {
+    try {
+      const stored = localStorage.getItem('emr_saved_memos');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [memoTitle, setMemoTitle] = useState('');
+  const [memoContent, setMemoContent] = useState('');
+  const [memoAuthor, setMemoAuthor] = useState('');
+  const [editingMemoId, setEditingMemoId] = useState<string | null>(null);
+  const [memoSearchQuery, setMemoSearchQuery] = useState('');
+  const [supportCalendarMonth, setSupportCalendarMonth] = useState<Date>(() => {
+    const [y, m] = getKoreaDateString().split('-').map(Number);
+    return new Date(y, m - 1, 1);
+  });
+  const [supportSelectedDate, setSupportSelectedDate] = useState<string>(() => getKoreaDateString());
+  const [supportCalendarEvents, setSupportCalendarEvents] = useState<SupportCalendarEvent[]>(() => {
+    try {
+      const stored = localStorage.getItem('emr_support_calendar');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [supportCalendarInput, setSupportCalendarInput] = useState('');
+  const [supportCalendarAuthor, setSupportCalendarAuthor] = useState('');
+  const [customDrugs, setCustomDrugs] = useState<DrugItem[]>(() => {
+    try {
+      const stored = localStorage.getItem('emr_custom_drugs');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showAddDrugForm, setShowAddDrugForm] = useState(false);
+  const [newDrugForm, setNewDrugForm] = useState<DrugItem>({
+    id: '',
+    name: '',
+    ingredient: '',
+    effect: '',
+    usage: '',
+    code: '',
+  });
+
+  const getCurrentAuthorName = () => {
+    const cleanId = loginId.trim().toLowerCase();
+    if (!cleanId) return '관리자';
+    const matchedKey = Object.keys(ACCOUNTS).find(k => k.trim().toLowerCase() === cleanId);
+    if (matchedKey) return ACCOUNTS[matchedKey].name;
+    return loginId.trim();
+  };
+
+  const resolveAuthorName = (name?: string) => {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return getCurrentAuthorName();
+    return trimmed;
+  };
 
   const checkEditable = () => {
     if (!isRecordEditable) {
@@ -1740,6 +1884,7 @@ export default function App() {
     const user = matchedKey ? ACCOUNTS[matchedKey] : null;
 
     if (user && user.pw.trim() === cleanPw) {
+      if (matchedKey) setLoginId(matchedKey);
       setIsLoggedIn(true);
       if (autoLogin) {
         localStorage.setItem('autoLoginUser', JSON.stringify({ id: matchedKey, pw: cleanPw }));
@@ -1804,7 +1949,9 @@ export default function App() {
           diagnosticPhotos: typeof data.diagnosticPhotos === 'string' ? JSON.parse(data.diagnosticPhotos) : (data.diagnosticPhotos || []),
           soapNote: data.soapNote ?? data.soap ?? '',
           soapBlocks: typeof data.soapBlocks === 'string' ? JSON.parse(data.soapBlocks) : (data.soapBlocks || []),
+          soapBoxes: typeof data.soapBoxes === 'string' ? JSON.parse(data.soapBoxes) : (data.soapBoxes || []),
           exam: data.exam ?? '',
+          examBoxes: typeof data.examBoxes === 'string' ? JSON.parse(data.examBoxes) : (data.examBoxes || []),
           erSoapNote: data.erSoapNote ?? '',
           erSoapBlocks: typeof data.erSoapBlocks === 'string' ? JSON.parse(data.erSoapBlocks) : (data.erSoapBlocks || []),
           erExam: data.erExam ?? '',
@@ -1852,6 +1999,60 @@ export default function App() {
     return () => unsubscribe();
   }, []); // Empty dependency array to run only once on mount
 
+  // Load saved memos from Firestore (Real-time) with localStorage sync
+  useEffect(() => {
+    const q = query(collection(db, "memos"), orderBy("updatedAt", "desc"));
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const memosData: SavedMemo[] = [];
+      querySnapshot.forEach((d) => {
+        memosData.push({ ...(d.data() as Omit<SavedMemo, 'id'>), id: d.id });
+      });
+      setSavedMemos(memosData);
+      try {
+        localStorage.setItem('emr_saved_memos', JSON.stringify(memosData));
+      } catch {}
+    }, (error) => {
+      console.error("Error loading memos:", error);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Load support department calendar events from Firestore with localStorage sync
+  useEffect(() => {
+    const q = query(collection(db, "supportCalendar"), orderBy("createdAt", "desc"));
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const eventsData: SupportCalendarEvent[] = [];
+      querySnapshot.forEach((d) => {
+        eventsData.push({ ...(d.data() as Omit<SupportCalendarEvent, 'id'>), id: d.id });
+      });
+      setSupportCalendarEvents(eventsData);
+      try {
+        localStorage.setItem('emr_support_calendar', JSON.stringify(eventsData));
+      } catch {}
+    }, (error) => {
+      console.error("Error loading support calendar:", error);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Load custom drugs from Firestore with localStorage sync
+  useEffect(() => {
+    const q = query(collection(db, "drugs"));
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const drugsData: DrugItem[] = [];
+      querySnapshot.forEach((d) => {
+        drugsData.push({ ...(d.data() as DrugItem), id: d.id, isCustom: true });
+      });
+      setCustomDrugs(drugsData);
+      try {
+        localStorage.setItem('emr_custom_drugs', JSON.stringify(drugsData));
+      } catch {}
+    }, (error) => {
+      console.error("Error loading drugs:", error);
+    });
+    return () => unsubscribe();
+  }, []);
+
   // Close context menu on click anywhere
   useEffect(() => {
     const handleClick = () => {
@@ -1897,7 +2098,7 @@ export default function App() {
       if (!p) return { er: 0, admission: 0, surgery: 0, consult: 0, discharge: 0, lab: 0, other_record: 0, other_hospital: 0, prescription: 0 };
       return {
         er: (p.erSoapBlocks.length > 0 || p.erVS || p.erMode || p.erTime || p.erSoapNote || p.erExam) ? 1 : 0,
-        admission: (p.soapBlocks.length > 0 || p.soapNote || p.exam) ? 1 : 0,
+        admission: (p.soapBlocks.length > 0 || (p.soapBoxes && p.soapBoxes.length > 0) || p.soapNote || p.exam || (p.examBoxes && p.examBoxes.length > 0)) ? 1 : 0,
         surgery: (p.surgerySoapBlocks.length > 0 || p.surgeryNote || p.surgeryAttending || p.surgeryName) ? 1 : 0,
         consult: (p.consultSoapBlocks.length > 0 || p.consultNote || p.consultReason) ? 1 : 0,
         discharge: (p.dischargeSoapBlocks.length > 0 || p.dischargeNote || p.dischargeReason || p.dischargeDiagnosis || p.dischargeCC || p.dischargeMainDx || p.dischargeDate || p.dischargeProgress || p.dischargeStatus || p.dischargePlan) ? 1 : 0,
@@ -1910,7 +2111,7 @@ export default function App() {
     } else {
       return patients.reduce((acc, p) => ({
         er: acc.er + ((p.erSoapBlocks.length > 0 || p.erVS || p.erMode || p.erTime || p.erSoapNote || p.erExam) ? 1 : 0),
-        admission: acc.admission + ((p.soapBlocks.length > 0 || p.soapNote || p.exam) ? 1 : 0),
+        admission: acc.admission + ((p.soapBlocks.length > 0 || (p.soapBoxes && p.soapBoxes.length > 0) || p.soapNote || p.exam || (p.examBoxes && p.examBoxes.length > 0)) ? 1 : 0),
         surgery: acc.surgery + ((p.surgerySoapBlocks.length > 0 || p.surgeryNote || p.surgeryAttending || p.surgeryName) ? 1 : 0),
         consult: acc.consult + ((p.consultSoapBlocks.length > 0 || p.consultNote || p.consultReason) ? 1 : 0),
         discharge: acc.discharge + ((p.dischargeSoapBlocks.length > 0 || p.dischargeNote || p.dischargeReason || p.dischargeDiagnosis || p.dischargeCC || p.dischargeMainDx || p.dischargeDate || p.dischargeProgress || p.dischargeStatus || p.dischargePlan) ? 1 : 0),
@@ -1978,9 +2179,9 @@ export default function App() {
       const id = selectedPatientId || Date.now().toString();
       
       // Append timestamp to record fields in Korean time
-      const now = new Date();
-      const userName = ACCOUNTS[loginId]?.name || loginId;
-      const timestamp = `\n[저장됨: ${now.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} / ${userName}]`;
+      const nowStr = getKoreaDateString();
+      const userName = getCurrentAuthorName();
+      const saveStamp = { time: nowStr, name: userName };
       
       const cleanupTimestamp = (text: string) => {
         if (!text) return "";
@@ -2001,13 +2202,18 @@ export default function App() {
       const patientData = { 
         ...dataToSave, 
         id,
+        lastModified: dataToSave.lastModified?.isCustomAuthor ? dataToSave.lastModified : saveStamp,
+        soapLastModified: dataToSave.soapLastModified || dataToSave.lastModified || saveStamp,
+        examLastModified: dataToSave.examLastModified || dataToSave.lastModified || saveStamp,
         labRows: JSON.stringify(dataToSave.labRows),
         regimenRows: JSON.stringify(dataToSave.regimenRows),
         imagingPhotos: JSON.stringify(dataToSave.imagingPhotos || []),
         diagnosticPhotos: JSON.stringify(dataToSave.diagnosticPhotos || []),
         soapNote: appendTimestamp(dataToSave.soapNote),
         soapBlocks: JSON.stringify(dataToSave.soapBlocks),
+        soapBoxes: JSON.stringify(dataToSave.soapBoxes || []),
         exam: appendTimestamp(dataToSave.exam),
+        examBoxes: JSON.stringify(dataToSave.examBoxes || []),
         erLabNote: appendTimestamp(dataToSave.erLabNote),
         erSoapNote: appendTimestamp(dataToSave.erSoapNote),
         erSoapBlocks: JSON.stringify(dataToSave.erSoapBlocks),
@@ -2041,6 +2247,9 @@ export default function App() {
       const updatedFormData = {
         ...formData,
         id,
+        lastModified: saveStamp,
+        soapLastModified: patientData.soapLastModified,
+        examLastModified: patientData.examLastModified,
         soapNote: patientData.soapNote,
         exam: patientData.exam,
         erLabNote: patientData.erLabNote,
@@ -2056,6 +2265,8 @@ export default function App() {
         sidebarP: patientData.sidebarP,
         prescriptionNotes: newPrescriptionNotes,
         soapBlocks: [...formData.soapBlocks], // Ensure fresh copy
+        soapBoxes: [...(formData.soapBoxes || [])],
+        examBoxes: [...(formData.examBoxes || [])],
         surgerySoapBlocks: [...formData.surgerySoapBlocks],
         consultSoapBlocks: [...formData.consultSoapBlocks],
         dischargeSoapBlocks: [...formData.dischargeSoapBlocks],
@@ -2108,13 +2319,22 @@ export default function App() {
 
   const updateField = (field: keyof Patient, value: any) => {
     if (!checkEditable()) return;
-    const nowStr = new Date().toISOString().slice(0, 10);
-    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
     setFormData(prev => {
+      const stamp = { time: nowStr, name: authorName };
+      const nextSoapStamp = prev.soapLastModified?.isCustomAuthor
+        ? { ...prev.soapLastModified, time: nowStr }
+        : stamp;
+      const nextExamStamp = prev.examLastModified?.isCustomAuthor
+        ? { ...prev.examLastModified, time: nowStr }
+        : stamp;
       const newData = { 
         ...prev, 
         [field]: value,
-        lastModified: { time: nowStr, name: authorName }
+        lastModified: stamp,
+        ...(field === 'soapNote' ? { soapLastModified: nextSoapStamp } : {}),
+        ...(field === 'exam' ? { examLastModified: nextExamStamp } : {}),
       };
       
       // Automatic Ward Assignment Logic
@@ -2277,14 +2497,16 @@ export default function App() {
       activeTab === 'other_record' ? 'otherRecordSoapBlocks' :
       activeTab === 'nursing' ? 'nursingSoapBlocks' :
       'soapBlocks';
-    const nowStr = new Date().toISOString().slice(0, 10);
-    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
     setFormData(prev => ({
       ...prev,
       [field]: [...(prev[field] as SoapBlock[]), { 
         s: '', o: '', a: '', p: '', 
         lastModified: { time: nowStr, name: authorName } 
-      }]
+      }],
+      lastModified: { time: nowStr, name: authorName },
+      soapLastModified: { time: nowStr, name: authorName }
     }));
   };
 
@@ -2298,8 +2520,8 @@ export default function App() {
       activeTab === 'other_record' ? 'otherRecordSoapBlocks' :
       activeTab === 'nursing' ? 'nursingSoapBlocks' :
       'soapBlocks';
-    const nowStr = new Date().toISOString().slice(0, 10);
-    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
     setFormData(prev => {
       const newBlocks = [...(prev[blockField] as SoapBlock[])];
       newBlocks[index] = { 
@@ -2310,7 +2532,12 @@ export default function App() {
           name: authorName
         }
       };
-      return { ...prev, [blockField]: newBlocks };
+      return { 
+        ...prev, 
+        [blockField]: newBlocks,
+        lastModified: { time: nowStr, name: authorName },
+        soapLastModified: { time: nowStr, name: authorName }
+      };
     });
   };
 
@@ -2341,8 +2568,8 @@ export default function App() {
       activeTab === 'other_record' ? 'otherRecordSoapBlocks' :
       activeTab === 'nursing' ? 'nursingSoapBlocks' :
       'soapBlocks';
-    const nowStr = new Date().toISOString().slice(0, 10);
-    const authorName = ACCOUNTS[loginId]?.name || loginId || '관리자';
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
     setFormData(prev => {
       const newBlocks = [...(prev[blockField] as SoapBlock[])];
       const newBlock = { ...newBlocks[index] };
@@ -2353,6 +2580,279 @@ export default function App() {
       newBlocks.splice(index + 1, 0, newBlock);
       return { ...prev, [blockField]: newBlocks };
     });
+  };
+
+  const updateSectionAuthor = (section: 'soap' | 'exam', name: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    setFormData(prev => ({
+      ...prev,
+      ...(section === 'soap'
+        ? { soapLastModified: { time: prev.soapLastModified?.time || nowStr, name, isCustomAuthor: true } }
+        : { examLastModified: { time: prev.examLastModified?.time || nowStr, name, isCustomAuthor: true } }),
+    }));
+  };
+
+  const updateSoapBoxAuthor = (id: string, name: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    setFormData(prev => ({
+      ...prev,
+      soapBoxes: (prev.soapBoxes || []).map(box =>
+        box.id === id
+          ? { ...box, lastModified: { time: box.lastModified?.time || nowStr, name, isCustomAuthor: true } }
+          : box
+      ),
+    }));
+  };
+
+  const updateExamBoxAuthor = (id: string, name: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    setFormData(prev => ({
+      ...prev,
+      examBoxes: (prev.examBoxes || []).map(box =>
+        box.id === id
+          ? { ...box, lastModified: { time: box.lastModified?.time || nowStr, name, isCustomAuthor: true } }
+          : box
+      ),
+    }));
+  };
+
+  const addSoapBox = () => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
+    const newBox: NoteBoxItem = {
+      id: `soap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      content: '',
+      lastModified: { time: nowStr, name: authorName }
+    };
+    setFormData(prev => ({
+      ...prev,
+      soapBoxes: [...(prev.soapBoxes || []), newBox],
+      lastModified: { time: nowStr, name: authorName }
+    }));
+  };
+
+  const updateSoapBox = (id: string, content: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
+    setFormData(prev => ({
+      ...prev,
+      soapBoxes: (prev.soapBoxes || []).map(box =>
+        box.id === id
+          ? {
+              ...box,
+              content,
+              lastModified: box.lastModified?.isCustomAuthor
+                ? { ...box.lastModified, time: nowStr }
+                : { time: nowStr, name: authorName }
+            }
+          : box
+      ),
+      lastModified: { time: nowStr, name: authorName }
+    }));
+  };
+
+  const duplicateSoapBox = (id: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
+    setFormData(prev => {
+      const list = [...(prev.soapBoxes || [])];
+      const idx = list.findIndex(b => b.id === id);
+      if (idx === -1) return prev;
+      list.splice(idx + 1, 0, {
+        ...list[idx],
+        id: `soap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        lastModified: { time: nowStr, name: list[idx].lastModified?.name || authorName }
+      });
+      return { ...prev, soapBoxes: list };
+    });
+  };
+
+  const removeSoapBox = (id: string) => {
+    if (!checkEditable()) return;
+    setFormData(prev => ({
+      ...prev,
+      soapBoxes: (prev.soapBoxes || []).filter(box => box.id !== id)
+    }));
+  };
+
+  const addExamBox = () => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
+    const newBox: NoteBoxItem = {
+      id: `exam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      content: '',
+      lastModified: { time: nowStr, name: authorName }
+    };
+    setFormData(prev => ({
+      ...prev,
+      examBoxes: [...(prev.examBoxes || []), newBox],
+      lastModified: { time: nowStr, name: authorName }
+    }));
+  };
+
+  const updateExamBox = (id: string, content: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
+    setFormData(prev => ({
+      ...prev,
+      examBoxes: (prev.examBoxes || []).map(box =>
+        box.id === id
+          ? {
+              ...box,
+              content,
+              lastModified: box.lastModified?.isCustomAuthor
+                ? { ...box.lastModified, time: nowStr }
+                : { time: nowStr, name: authorName }
+            }
+          : box
+      ),
+      lastModified: { time: nowStr, name: authorName }
+    }));
+  };
+
+  const duplicateExamBox = (id: string) => {
+    if (!checkEditable()) return;
+    const nowStr = getKoreaDateString();
+    const authorName = getCurrentAuthorName();
+    setFormData(prev => {
+      const list = [...(prev.examBoxes || [])];
+      const idx = list.findIndex(b => b.id === id);
+      if (idx === -1) return prev;
+      list.splice(idx + 1, 0, {
+        ...list[idx],
+        id: `exam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        lastModified: { time: nowStr, name: list[idx].lastModified?.name || authorName }
+      });
+      return { ...prev, examBoxes: list };
+    });
+  };
+
+  const removeExamBox = (id: string) => {
+    if (!checkEditable()) return;
+    setFormData(prev => ({
+      ...prev,
+      examBoxes: (prev.examBoxes || []).filter(box => box.id !== id)
+    }));
+  };
+
+  const handleSaveMemo = async () => {
+    if (!memoTitle.trim() && !memoContent.trim()) {
+      alert('메모 제목 또는 내용을 입력해주세요.');
+      return;
+    }
+    const now = getKoreaDateTimeString();
+    const authorName = memoAuthor.trim() || getCurrentAuthorName();
+    const id = editingMemoId || `memo_${Date.now()}`;
+    const existing = savedMemos.find(m => m.id === id);
+    const memoData: SavedMemo = {
+      id,
+      title: memoTitle.trim() || '제목 없음',
+      content: memoContent,
+      patientName: formData.name || existing?.patientName || '',
+      chartNo: formData.chartNo || existing?.chartNo || '',
+      author: authorName,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+
+    const nextMemos = editingMemoId
+      ? savedMemos.map(m => (m.id === id ? memoData : m))
+      : [memoData, ...savedMemos];
+    setSavedMemos(nextMemos);
+    try {
+      localStorage.setItem('emr_saved_memos', JSON.stringify(nextMemos));
+    } catch {}
+
+    setMemoTitle('');
+    setMemoContent('');
+    setMemoAuthor('');
+    setEditingMemoId(null);
+
+    try {
+      await setDoc(doc(db, "memos", id), memoData);
+    } catch (e) {
+      console.error("Memo save error:", e);
+    }
+    alert('메모가 저장되었습니다.');
+  };
+
+  const handleDeleteMemo = async (id: string) => {
+    const nextMemos = savedMemos.filter(m => m.id !== id);
+    setSavedMemos(nextMemos);
+    try {
+      localStorage.setItem('emr_saved_memos', JSON.stringify(nextMemos));
+    } catch {}
+    if (editingMemoId === id) {
+      setEditingMemoId(null);
+      setMemoTitle('');
+      setMemoContent('');
+    }
+    try {
+      await deleteDoc(doc(db, "memos", id));
+    } catch (e) {
+      console.error("Memo delete error:", e);
+    }
+  };
+
+  const allDrugs = useMemo(() => {
+    const merged = [...DEFAULT_DRUGS];
+    customDrugs.forEach(cd => {
+      const idx = merged.findIndex(m => m.id === cd.id);
+      if (idx >= 0) merged[idx] = cd;
+      else merged.push(cd);
+    });
+    return merged;
+  }, [customDrugs]);
+
+  const handleAddDrug = async () => {
+    if (!newDrugForm.name.trim()) {
+      alert('약물명을 입력해주세요.');
+      return;
+    }
+    const nextNum = allDrugs.length + 1;
+    const drugId = newDrugForm.id.trim() || `M${String(nextNum).padStart(3, '0')}`;
+    const newDrug: DrugItem = {
+      id: drugId,
+      name: newDrugForm.name.trim(),
+      ingredient: newDrugForm.ingredient.trim() || '-',
+      effect: newDrugForm.effect.trim() || '-',
+      usage: newDrugForm.usage.trim() || '-',
+      code: newDrugForm.code.trim() || '-',
+      isCustom: true,
+    };
+    const nextCustom = [...customDrugs.filter(d => d.id !== drugId), newDrug];
+    setCustomDrugs(nextCustom);
+    try {
+      localStorage.setItem('emr_custom_drugs', JSON.stringify(nextCustom));
+    } catch {}
+    setNewDrugForm({ id: '', name: '', ingredient: '', effect: '', usage: '', code: '' });
+    setShowAddDrugForm(false);
+    try {
+      await setDoc(doc(db, "drugs", drugId), newDrug);
+    } catch (e) {
+      console.error("Drug save error:", e);
+    }
+  };
+
+  const handleDeleteDrug = async (drugId: string) => {
+    const nextCustom = customDrugs.filter(d => d.id !== drugId);
+    setCustomDrugs(nextCustom);
+    try {
+      localStorage.setItem('emr_custom_drugs', JSON.stringify(nextCustom));
+    } catch {}
+    try {
+      await deleteDoc(doc(db, "drugs", drugId));
+    } catch (e) {
+      console.error("Drug delete error:", e);
+    }
   };
 
   const handlePrint = (type: TabType) => {
@@ -3632,98 +4132,222 @@ export default function App() {
     );
   };
 
-  const renderSoapSection = (blocks: SoapBlock[], noteValue: string, noteField: string, examValue?: string, examField?: string) => (
-    <>
-      <div className="border-2 border-black flex flex-col flex-1 min-h-0 overflow-y-auto bg-white p-3 gap-2">
-        <div className="sticky top-0 z-10 bg-white pb-1 shrink-0">
-          <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-[3px] border-solid border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
-            SOAP
+  const renderSoapSection = (blocks: SoapBlock[], noteValue: string, noteField: string, examValue?: string, examField?: string) => {
+    const extraSoapBoxes = formData.soapBoxes || [];
+    const extraExamBoxes = formData.examBoxes || [];
+    const hasExtraBoxes = extraSoapBoxes.length > 0 || extraExamBoxes.length > 0;
+    const boxFlexClass = hasExtraBoxes ? 'shrink-0 h-[380px] overflow-hidden' : 'flex-1 min-h-0 overflow-hidden';
+    const todayStr = getKoreaDateString();
+    const soapStamp = formData.soapLastModified || formData.lastModified;
+    const examStamp = formData.examLastModified || formData.lastModified;
+
+    return (
+      <>
+        <div className={`border-2 border-black flex flex-col bg-white ${boxFlexClass}`}>
+          <div className="shrink-0 bg-white px-3 pt-3 pb-2">
+            <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-[3px] border-solid border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
+              SOAP
+            </div>
           </div>
-        </div>
-        <div className="w-full flex flex-col gap-4">
-          {blocks.map((block, idx) => (
-            <div key={idx} className="border-2 border-black bg-white shadow-sm shrink-0">
-              <table className="w-full border-collapse">
-                <tbody>
-                  {[
-                    { id: 's', label: 'Subjective' },
-                    { id: 'o', label: 'Objective' },
-                    { id: 'a', label: 'Assessment' },
-                    { id: 'p', label: 'Plan' }
-                  ].map((row) => (
-                    <tr key={row.id} className="border-b border-black">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-4">
+            {blocks.map((block, idx) => (
+              <div key={idx} className="border-2 border-black bg-white shadow-sm shrink-0">
+                <table className="w-full border-collapse">
+                  <tbody>
+                    {[
+                      { id: 's', label: 'Subjective' },
+                      { id: 'o', label: 'Objective' },
+                      { id: 'a', label: 'Assessment' },
+                      { id: 'p', label: 'Plan' }
+                    ].map((row) => (
+                      <tr key={row.id} className="border-b border-black">
+                        <td className="w-32 bg-[#C0C0C0] border-r-2 border-black p-2 text-center font-bold text-gray-700">
+                          {row.label}
+                        </td>
+                        <td className="p-0">
+                          <AutoHeightTextarea 
+                            value={block[row.id as keyof SoapBlock]}
+                            onChange={(e: any) => updateSoapBlock(idx, row.id as keyof SoapBlock, e.target.value)}
+                            className="w-full p-2 focus:outline-none block"
+                            minHeight="30px"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                    <tr>
                       <td className="w-32 bg-[#C0C0C0] border-r-2 border-black p-2 text-center font-bold text-gray-700">
-                        {row.label}
+                        관리
                       </td>
-                      <td className="p-0">
-                        <AutoHeightTextarea 
-                          value={block[row.id as keyof SoapBlock]}
-                          onChange={(e: any) => updateSoapBlock(idx, row.id as keyof SoapBlock, e.target.value)}
-                          className="w-full p-2 focus:outline-none block"
-                          minHeight="30px"
-                        />
+                      <td className="p-2 flex justify-end items-center gap-2">
+                        <div className="flex gap-2">
+                          <button 
+                            onClick={() => duplicateSoapBlock(idx)}
+                            className="bg-gray-400 text-white px-4 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-sm"
+                          >
+                            복제
+                          </button>
+                          <button 
+                            onClick={() => removeSoapBlock(idx)}
+                            className="bg-gray-400 text-white px-4 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-sm"
+                          >
+                            삭제
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  ))}
-                  <tr>
-                    <td className="w-32 bg-[#C0C0C0] border-r-2 border-black p-2 text-center font-bold text-gray-700">
-                      관리
-                    </td>
-                    <td className="p-2 flex justify-end items-center gap-2">
-                      <div className="flex gap-2">
-                        <button 
-                          onClick={() => duplicateSoapBlock(idx)}
-                          className="bg-gray-400 text-white px-4 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-sm"
-                        >
-                          복제
-                        </button>
-                        <button 
-                          onClick={() => removeSoapBlock(idx)}
-                          className="bg-gray-400 text-white px-4 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-sm"
-                        >
-                          삭제
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          ))}
-          <AutoHeightTextarea 
-            value={noteValue}
-            onChange={(e: any) => updateField(noteField as keyof Patient, e.target.value)}
-            placeholder="여기에 자유롭게 기록하세요..."
-            className="w-full p-2 focus:outline-none block" 
-            minHeight="350px"
-          />
-          <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black">
-            {formData.lastModified?.time || new Date().toISOString().slice(0, 10)} 작성자: {formData.lastModified?.name || ACCOUNTS[loginId]?.name || loginId || '관리자'}
-          </div>
-        </div>
-      </div>
-      {examField !== undefined && (
-        <div className="border-2 border-black flex flex-col flex-1 min-h-0 overflow-y-auto bg-white p-3 gap-2">
-          <div className="sticky top-0 z-10 bg-white pb-1 shrink-0">
-            <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-solid border-[3px] border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
-              EXAM
-            </div>
-          </div>
-          <div className="w-full flex flex-col">
+                  </tbody>
+                </table>
+              </div>
+            ))}
             <AutoHeightTextarea 
-              value={examValue}
-              onChange={(e: any) => updateField(examField as keyof Patient, e.target.value)}
+              value={noteValue}
+              onChange={(e: any) => updateField(noteField as keyof Patient, e.target.value)}
+              placeholder="여기에 자유롭게 기록하세요..."
               className="w-full p-2 focus:outline-none block" 
-              minHeight="200px"
+              minHeight={hasExtraBoxes ? "180px" : "300px"}
             />
-            <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black mt-2">
-              {formData.lastModified?.time || new Date().toISOString().slice(0, 10)} 작성자: {formData.lastModified?.name || ACCOUNTS[loginId]?.name || loginId || '관리자'}
+            <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black shrink-0 flex items-center justify-end gap-1.5">
+              <span>{soapStamp?.time || todayStr} 작성자:</span>
+              <input
+                type="text"
+                value={soapStamp?.name ?? ''}
+                placeholder={getCurrentAuthorName()}
+                onChange={(e) => updateSectionAuthor('soap', e.target.value)}
+                readOnly={!isRecordEditable}
+                spellCheck={false}
+                className={`w-24 text-right font-bold bg-transparent focus:outline-none ${isRecordEditable ? 'border-b border-gray-400 focus:border-black bg-white px-1' : 'cursor-default'}`}
+              />
             </div>
           </div>
         </div>
-      )}
-    </>
-  );
+
+        {extraSoapBoxes.map((box, idx) => (
+          <div key={box.id} className="border-2 border-black flex flex-col bg-white shrink-0 h-[340px] overflow-hidden">
+            <div className="bg-white px-3 pt-3 pb-2 shrink-0 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-[3px] border-solid border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
+                  SOAP
+                </div>
+                <span className="text-xs font-bold text-gray-500">#{idx + 2}</span>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => duplicateSoapBox(box.id)}
+                  className="bg-gray-400 text-white px-3 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-xs"
+                >
+                  복제
+                </button>
+                <button
+                  onClick={() => removeSoapBox(box.id)}
+                  className="bg-gray-400 text-white px-3 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-xs"
+                >
+                  삭제
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-2">
+              <AutoHeightTextarea 
+                value={box.content}
+                onChange={(e: any) => updateSoapBox(box.id, e.target.value)}
+                placeholder="여기에 자유롭게 기록하세요..."
+                className="w-full p-2 focus:outline-none block" 
+                minHeight="180px"
+              />
+              <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black shrink-0 flex items-center justify-end gap-1.5">
+                <span>{box.lastModified?.time || todayStr} 작성자:</span>
+                <input
+                  type="text"
+                  value={box.lastModified?.name ?? ''}
+                  placeholder={getCurrentAuthorName()}
+                  onChange={(e) => updateSoapBoxAuthor(box.id, e.target.value)}
+                  readOnly={!isRecordEditable}
+                  spellCheck={false}
+                  className={`w-24 text-right font-bold bg-transparent focus:outline-none ${isRecordEditable ? 'border-b border-gray-400 focus:border-black bg-white px-1' : 'cursor-default'}`}
+                />
+              </div>
+            </div>
+          </div>
+        ))}
+
+        {examField !== undefined && (
+          <div className={`border-2 border-black flex flex-col bg-white ${boxFlexClass}`}>
+            <div className="shrink-0 bg-white px-3 pt-3 pb-2">
+              <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-solid border-[3px] border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
+                EXAM
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col">
+              <AutoHeightTextarea 
+                value={examValue}
+                onChange={(e: any) => updateField(examField as keyof Patient, e.target.value)}
+                className="w-full p-2 focus:outline-none block" 
+                minHeight={hasExtraBoxes ? "180px" : "200px"}
+              />
+              <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black mt-2 shrink-0 flex items-center justify-end gap-1.5">
+                <span>{examStamp?.time || todayStr} 작성자:</span>
+                <input
+                  type="text"
+                  value={examStamp?.name ?? ''}
+                  placeholder={getCurrentAuthorName()}
+                  onChange={(e) => updateSectionAuthor('exam', e.target.value)}
+                  readOnly={!isRecordEditable}
+                  spellCheck={false}
+                  className={`w-24 text-right font-bold bg-transparent focus:outline-none ${isRecordEditable ? 'border-b border-gray-400 focus:border-black bg-white px-1' : 'cursor-default'}`}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {examField !== undefined && extraExamBoxes.map((box, idx) => (
+          <div key={box.id} className="border-2 border-black flex flex-col bg-white shrink-0 h-[340px] overflow-hidden">
+            <div className="bg-white px-3 pt-3 pb-2 shrink-0 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-[125px] h-[50px] rounded-[13px] bg-[#aeaeae] border-solid border-[3px] border-[#595959] text-[#000000] flex items-center justify-center text-[17px] font-sans font-bold tracking-wide select-none">
+                  EXAM
+                </div>
+                <span className="text-xs font-bold text-gray-500">#{idx + 2}</span>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => duplicateExamBox(box.id)}
+                  className="bg-gray-400 text-white px-3 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-xs"
+                >
+                  복제
+                </button>
+                <button
+                  onClick={() => removeExamBox(box.id)}
+                  className="bg-gray-400 text-white px-3 py-1 rounded-lg font-bold hover:bg-gray-500 transition-colors text-xs"
+                >
+                  삭제
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col">
+              <AutoHeightTextarea 
+                value={box.content}
+                onChange={(e: any) => updateExamBox(box.id, e.target.value)}
+                className="w-full p-2 focus:outline-none block" 
+                minHeight="180px"
+              />
+              <div className="p-2 text-right text-xs text-gray-600 font-bold bg-gray-50 border-t border-black mt-2 shrink-0 flex items-center justify-end gap-1.5">
+                <span>{box.lastModified?.time || todayStr} 작성자:</span>
+                <input
+                  type="text"
+                  value={box.lastModified?.name ?? ''}
+                  placeholder={getCurrentAuthorName()}
+                  onChange={(e) => updateExamBoxAuthor(box.id, e.target.value)}
+                  readOnly={!isRecordEditable}
+                  spellCheck={false}
+                  className={`w-24 text-right font-bold bg-transparent focus:outline-none ${isRecordEditable ? 'border-b border-gray-400 focus:border-black bg-white px-1' : 'cursor-default'}`}
+                />
+              </div>
+            </div>
+          </div>
+        ))}
+      </>
+    );
+  };
 
   const renderRightSidebar = (showSoapAdd: boolean = true) => (
     <div className="w-[500px] border-2 border-black p-4 flex flex-col gap-8 shrink-0 overflow-y-auto bg-white font-gulim text-[14px]">
@@ -4006,11 +4630,25 @@ export default function App() {
 
       <div className="flex flex-col gap-2">
         <SectionHeader label="Progress" widthClass="w-[125px] text-center" />
+        <div className="grid grid-cols-2 gap-2">
+          <button 
+            onClick={addSoapBox}
+            className="border-2 border-black bg-[#D9D9D9] h-24 flex items-center justify-center text-lg font-bold text-center p-2 hover:bg-gray-300 transition-colors"
+          >
+            SOAP<br />박스 추가
+          </button>
+          <button 
+            onClick={addExamBox}
+            className="border-2 border-black bg-[#D9D9D9] h-24 flex items-center justify-center text-lg font-bold text-center p-2 hover:bg-gray-300 transition-colors"
+          >
+            EXAM<br />박스 추가
+          </button>
+        </div>
         <button 
           onClick={addSoapBlock}
-          className="border-2 border-black bg-[#D9D9D9] h-32 flex items-center justify-center text-xl font-bold text-center p-4 hover:bg-gray-300 transition-colors"
+          className="border-2 border-black bg-[#E5E5E5] py-2 flex items-center justify-center text-sm font-bold text-center hover:bg-gray-300 transition-colors"
         >
-          SOAP 표<br />추가
+          SOAP 표 추가
         </button>
       </div>
     </div>
@@ -6399,6 +7037,59 @@ export default function App() {
       { id: 'history', title: 'Support Request History', icon: History, color: 'bg-gray-400' },
     ];
 
+    const calYear = supportCalendarMonth.getFullYear();
+    const calMonth = supportCalendarMonth.getMonth();
+    const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay();
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const todayStr = getKoreaDateString();
+    const calendarCells: (number | null)[] = [
+      ...Array(firstDayOfMonth).fill(null),
+      ...Array.from({ length: daysInMonth }, (_, i) => i + 1)
+    ];
+    while (calendarCells.length % 7 !== 0) calendarCells.push(null);
+
+    const formatCellDate = (day: number) =>
+      `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+    const selectedDateEvents = supportCalendarEvents.filter(ev => ev.date === supportSelectedDate);
+
+    const handleAddSupportEvent = async () => {
+      const title = supportCalendarInput.trim();
+      if (!title) return;
+      const newEvent: SupportCalendarEvent = {
+        id: `supcal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        date: supportSelectedDate,
+        title,
+        author: supportCalendarAuthor.trim() || getCurrentAuthorName(),
+        createdAt: getKoreaDateTimeString(),
+      };
+      const nextEvents = [newEvent, ...supportCalendarEvents];
+      setSupportCalendarEvents(nextEvents);
+      setSupportCalendarInput('');
+      setSupportCalendarAuthor('');
+      try {
+        localStorage.setItem('emr_support_calendar', JSON.stringify(nextEvents));
+      } catch {}
+      try {
+        await setDoc(doc(db, "supportCalendar", newEvent.id), newEvent);
+      } catch (e) {
+        console.error("Support calendar save error:", e);
+      }
+    };
+
+    const handleDeleteSupportEvent = async (id: string) => {
+      const nextEvents = supportCalendarEvents.filter(ev => ev.id !== id);
+      setSupportCalendarEvents(nextEvents);
+      try {
+        localStorage.setItem('emr_support_calendar', JSON.stringify(nextEvents));
+      } catch {}
+      try {
+        await deleteDoc(doc(db, "supportCalendar", id));
+      } catch (e) {
+        console.error("Support calendar delete error:", e);
+      }
+    };
+
     return (
       <div className="flex-1 p-8 bg-gray-100 overflow-y-auto font-['Gulim','굴림',sans-serif]">
         <div className="max-w-6xl mx-auto">
@@ -6440,7 +7131,7 @@ export default function App() {
                           const content = supportInputs[item.id];
                           if (content && content.trim()) {
                             const newReq = {
-                              date: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }),
+                              date: getKoreaDateTimeString(),
                               dept: item.title,
                               content: content.trim(),
                               status: 'Requested'
@@ -6463,7 +7154,182 @@ export default function App() {
             ))}
           </div>
 
-          <div className="mt-12 bg-white border-4 border-black p-6 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
+          {/* Purple Calendar Section */}
+          <div className="mt-10 bg-white border-4 border-black shadow-[8px_8px_0_0_rgba(0,0,0,1)] overflow-hidden">
+            <div className="bg-purple-700 text-white px-6 py-3 border-b-4 border-black flex items-center justify-between">
+              <div className="flex items-center gap-2 font-black text-lg">
+                <Calendar size={22} /> 지원부서 일정 달력
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setSupportCalendarMonth(new Date(calYear, calMonth - 1, 1))}
+                  className="bg-purple-900 hover:bg-purple-800 border-2 border-white px-2.5 py-1 text-xs font-bold"
+                >
+                  ◀ 이전달
+                </button>
+                <span className="font-black text-base px-3">{calYear}년 {String(calMonth + 1).padStart(2, '0')}월</span>
+                <button
+                  onClick={() => {
+                    const [y, m] = todayStr.split('-').map(Number);
+                    setSupportCalendarMonth(new Date(y, m - 1, 1));
+                    setSupportSelectedDate(todayStr);
+                  }}
+                  className="bg-white text-purple-800 hover:bg-purple-100 border-2 border-black px-2.5 py-1 text-xs font-black"
+                >
+                  오늘
+                </button>
+                <button
+                  onClick={() => setSupportCalendarMonth(new Date(calYear, calMonth + 1, 1))}
+                  className="bg-purple-900 hover:bg-purple-800 border-2 border-white px-2.5 py-1 text-xs font-bold"
+                >
+                  다음달 ▶
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3">
+              {/* Calendar Grid */}
+              <div className="lg:col-span-2 border-b-4 lg:border-b-0 lg:border-r-4 border-black">
+                <div className="grid grid-cols-7 bg-purple-200 border-b-2 border-black text-center font-black text-xs py-2 text-purple-950">
+                  <div className="text-red-600">일</div>
+                  <div>월</div>
+                  <div>화</div>
+                  <div>수</div>
+                  <div>목</div>
+                  <div>금</div>
+                  <div className="text-purple-700">토</div>
+                </div>
+                <div className="grid grid-cols-7">
+                  {calendarCells.map((day, idx) => {
+                    if (!day) {
+                      return <div key={idx} className="h-20 border-r border-b border-purple-200 bg-purple-50/40" />;
+                    }
+                    const dateStr = formatCellDate(day);
+                    const isToday = dateStr === todayStr;
+                    const isSelected = dateStr === supportSelectedDate;
+                    const dayEvents = supportCalendarEvents.filter(ev => ev.date === dateStr);
+                    const dayOfWeek = idx % 7;
+
+                    return (
+                      <button
+                        key={dateStr}
+                        type="button"
+                        onClick={() => setSupportSelectedDate(dateStr)}
+                        className={`h-20 p-1.5 border-r border-b border-purple-200 flex flex-col items-start justify-between text-left transition-colors ${
+                          isSelected
+                            ? 'bg-purple-600 text-white'
+                            : isToday
+                            ? 'bg-purple-100 text-purple-950'
+                            : 'bg-white hover:bg-purple-50'
+                        }`}
+                      >
+                        <div className="w-full flex items-center justify-between">
+                          <span className={`text-xs font-black ${
+                            isSelected
+                              ? 'text-white'
+                              : dayOfWeek === 0
+                              ? 'text-red-600'
+                              : dayOfWeek === 6
+                              ? 'text-purple-700'
+                              : 'text-gray-900'
+                          }`}>
+                            {day}
+                          </span>
+                          {isToday && (
+                            <span className={`text-[10px] font-black px-1 rounded ${isSelected ? 'bg-white text-purple-700' : 'bg-purple-600 text-white'}`}>
+                              오늘
+                            </span>
+                          )}
+                        </div>
+                        {dayEvents.length > 0 && (
+                          <div className="w-full space-y-0.5 overflow-hidden">
+                            <div className={`text-[10px] font-bold truncate px-1 rounded ${
+                              isSelected ? 'bg-purple-800 text-white' : 'bg-purple-200 text-purple-900'
+                            }`}>
+                              {dayEvents[0].title}
+                            </div>
+                            {dayEvents.length > 1 && (
+                              <div className={`text-[10px] font-bold px-1 ${isSelected ? 'text-purple-100' : 'text-purple-700'}`}>
+                                +{dayEvents.length - 1}건
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Selected Date Events */}
+              <div className="p-4 flex flex-col gap-3 bg-purple-50">
+                <div className="flex items-center justify-between border-b-2 border-purple-700 pb-2">
+                  <span className="font-black text-base text-purple-900">{supportSelectedDate} 일정</span>
+                  <span className="text-xs font-bold bg-purple-600 text-white px-2 py-0.5 rounded-full">
+                    {selectedDateEvents.length}건
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={supportCalendarInput}
+                      onChange={(e) => setSupportCalendarInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddSupportEvent();
+                        }
+                      }}
+                      placeholder="일정 내용을 입력하세요..."
+                      className="flex-1 border-2 border-purple-700 px-2.5 py-1.5 text-xs bg-white focus:outline-none"
+                      spellCheck={false}
+                    />
+                    <button
+                      onClick={handleAddSupportEvent}
+                      className="bg-purple-700 text-white px-3 py-1.5 text-xs font-black border-2 border-black hover:bg-purple-800 shrink-0"
+                    >
+                      추가
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={supportCalendarAuthor}
+                    onChange={(e) => setSupportCalendarAuthor(e.target.value)}
+                    placeholder={`작성자 (기본: ${getCurrentAuthorName()})`}
+                    className="border border-purple-400 px-2.5 py-1 text-[11px] bg-white focus:outline-none"
+                    spellCheck={false}
+                  />
+                </div>
+                <div className="flex-1 max-h-[260px] overflow-y-auto flex flex-col gap-2">
+                  {selectedDateEvents.length > 0 ? (
+                    selectedDateEvents.map((ev) => (
+                      <div key={ev.id} className="bg-white border-2 border-purple-700 p-2.5 flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs text-gray-900 break-words">{ev.title}</div>
+                          <div className="text-[10px] text-purple-700 font-bold mt-1">
+                            작성자: {ev.author || getCurrentAuthorName()} · {ev.createdAt}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleDeleteSupportEvent(ev.id)}
+                          className="text-red-600 hover:bg-red-50 px-1.5 py-0.5 text-[11px] font-bold border border-red-300 shrink-0"
+                        >
+                          삭제
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center text-xs text-purple-700/70 py-10 font-bold">
+                      선택한 날짜에 등록된 일정이 없습니다.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 bg-white border-4 border-black p-6 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
             <h3 className="font-black text-xl mb-4 border-b-2 border-black pb-2">지원 요청 목록 (Request List)</h3>
             <table className="w-full border-collapse text-sm">
               <thead>
@@ -7011,7 +7877,9 @@ export default function App() {
                 />
               </div>
 
-              {renderSoapSection(formData.soapBlocks, formData.soapNote, 'soapNote', formData.exam, 'exam')}
+              <div className="flex-1 flex flex-col gap-4 overflow-y-auto min-h-0">
+                {renderSoapSection(formData.soapBlocks, formData.soapNote, 'soapNote', formData.exam, 'exam')}
+              </div>
             </div>
             {renderRightSidebar(true)}
           </div>
@@ -8404,7 +9272,7 @@ export default function App() {
                         <div key={i} className="border border-gray-300 rounded-sm bg-white shadow-sm overflow-hidden">
                           <div className="bg-gray-100 px-3 py-1 border-b border-gray-200 flex justify-between items-center text-[11px] font-bold">
                             <span className="text-blue-900">{note.date} {note.time}</span>
-                            <span className="text-gray-600">작성자: {note.author || ACCOUNTS[loginId]?.name || loginId || '간호사'}</span>
+                            <span className="text-gray-600">작성자: {resolveAuthorName(note.author)}</span>
                           </div>
                           <div className="p-3 text-[13px] leading-relaxed whitespace-pre-wrap">
                             {note.content}
@@ -8482,10 +9350,10 @@ export default function App() {
                           return `(${tab}) ${JSON.stringify(data)}`;
                         };
                         const newNote = {
-                          date: new Date().toISOString().split('T')[0],
+                          date: getKoreaDateString(),
                           time: data.time,
                           content: formatContent(),
-                          author: ACCOUNTS[loginId]?.name || loginId || '간호사'
+                          author: getCurrentAuthorName()
                         };
                         const updatedNotes = [...(formData.nursingNarrativeNotes || []), newNote];
                         updateField('nursingNarrativeNotes', updatedNotes);
@@ -8594,7 +9462,7 @@ export default function App() {
                             <td className="border-r border-gray-300 p-2 text-center">
                               <span className="px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-[11px]">{m.status}</span>
                             </td>
-                            <td className="p-2 text-center italic text-gray-500">{ACCOUNTS[loginId]?.name || loginId || '간호사'}</td>
+                            <td className="p-2 text-center italic text-gray-500">{getCurrentAuthorName()}</td>
                           </tr>
                         ))
                       ) : (
@@ -8927,7 +9795,7 @@ export default function App() {
                       type="text"
                       className="w-full border-b border-gray-400 p-1 focus:outline-none focus:border-blue-500 text-[13px] bg-transparent"
                       placeholder="작성자 성명"
-                      value={newReport.author || (ACCOUNTS[loginId]?.name || loginId || '')}
+                      value={newReport.author || getCurrentAuthorName()}
                       onChange={(e) => setNewReport({...newReport, author: e.target.value})}
                     />
                   </div>
@@ -8974,7 +9842,7 @@ export default function App() {
                         if (!newReport.date || !newReport.details || !newReport.content) return;
                         const report = {
                           ...newReport,
-                          author: newReport.author || (ACCOUNTS[loginId]?.name || loginId || '간호사')
+                          author: newReport.author || getCurrentAuthorName()
                         };
                         const newReportsList = [report, ...(formData.reports || [])];
                         updateField('reports', newReportsList);
@@ -9446,14 +10314,6 @@ export default function App() {
           </button>
           <button 
             onClick={() => {
-              setActiveTopMenu('제증명 관리');
-            }}
-            className={`font-bold text-[14px] px-3 py-0.5 rounded transition-all ${activeTopMenu === '제증명 관리' ? 'bg-[#555555] text-white' : 'text-black hover:bg-gray-300'}`}
-          >
-            제증명 관리
-          </button>
-          <button 
-            onClick={() => {
               if (isActiveWindowOn) {
                 handleOpenPopup('settings');
               } else {
@@ -9614,10 +10474,10 @@ export default function App() {
                 onClick={() => window.open('https://drive.google.com/drive/folders/1glFfxZVQzXt4XeUdLagr32rjpvrYf01e?usp=sharing', '_blank')} 
               />
               <HeaderButton 
-                label="제증명" 
+                label="메모저장" 
                 color="text-black" 
                 bgColor="bg-gray-200" 
-                onClick={() => setActiveTopMenu('제증명 관리')} 
+                onClick={() => setShowMemoModal(true)} 
               />
               <HeaderButton 
                 label={isRecordEditable ? "수정 중" : "기록 수정"} 
@@ -9898,7 +10758,7 @@ export default function App() {
         )}
 
         <div className="flex-1 flex flex-col bg-[#D0D0D0] overflow-hidden">
-          {activeTopMenu === '제증명 관리' ? renderCertificateManagement() : renderContent()}
+          {renderContent()}
         </div>
       </div>
 
@@ -10072,7 +10932,7 @@ export default function App() {
               </div>
               <div className="flex items-center justify-between">
                 <p className="font-black text-base">
-                  {ACCOUNTS[loginId]?.name || loginId} ({loginId})
+                  {getCurrentAuthorName()} ({loginId})
                 </p>
                 <button 
                   onClick={handleLogout}
@@ -10274,7 +11134,88 @@ export default function App() {
                 />
                 <span className="absolute right-2 text-black font-bold">🔍</span>
               </div>
+              {queryCategory === '약물' && (
+                <button
+                  onClick={() => setShowAddDrugForm(!showAddDrugForm)}
+                  className="bg-[#ff00ff] text-white border-2 border-black px-3 py-1.5 text-xs font-bold hover:opacity-90 shrink-0"
+                >
+                  {showAddDrugForm ? '닫기' : '+ 약물 추가'}
+                </button>
+              )}
             </div>
+
+            {queryCategory === '약물' && showAddDrugForm && (
+              <div className="mx-3 mt-3 p-3 bg-white border-2 border-black flex flex-col gap-2">
+                <div className="font-bold text-xs text-[#b000b0]">새 약물 추가</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={newDrugForm.id}
+                    onChange={(e) => setNewDrugForm(prev => ({ ...prev, id: e.target.value }))}
+                    placeholder={`약물번호 (예: M${String(allDrugs.length + 1).padStart(3, '0')})`}
+                    className="border border-black px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="text"
+                    value={newDrugForm.name}
+                    onChange={(e) => setNewDrugForm(prev => ({ ...prev, name: e.target.value }))}
+                    placeholder="약물명 *"
+                    className="border border-black px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="text"
+                    value={newDrugForm.ingredient}
+                    onChange={(e) => setNewDrugForm(prev => ({ ...prev, ingredient: e.target.value }))}
+                    placeholder="약물성분"
+                    className="border border-black px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="text"
+                    value={newDrugForm.effect}
+                    onChange={(e) => setNewDrugForm(prev => ({ ...prev, effect: e.target.value }))}
+                    placeholder="약물 성능"
+                    className="border border-black px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="text"
+                    value={newDrugForm.usage}
+                    onChange={(e) => setNewDrugForm(prev => ({ ...prev, usage: e.target.value }))}
+                    placeholder="용도"
+                    className="border border-black px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="text"
+                    value={newDrugForm.code}
+                    onChange={(e) => setNewDrugForm(prev => ({ ...prev, code: e.target.value }))}
+                    placeholder="처방코드"
+                    className="border border-black px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                </div>
+                <div className="flex justify-end gap-2 mt-1">
+                  <button
+                    onClick={() => {
+                      setShowAddDrugForm(false);
+                      setNewDrugForm({ id: '', name: '', ingredient: '', effect: '', usage: '', code: '' });
+                    }}
+                    className="px-3 py-1 bg-gray-200 border border-black text-xs font-bold hover:bg-gray-300"
+                  >
+                    취소
+                  </button>
+                  <button
+                    onClick={handleAddDrug}
+                    className="px-4 py-1 bg-[#ff00ff] text-white border border-black text-xs font-bold hover:opacity-90"
+                  >
+                    약물 저장
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Results Table */}
             <div className="border-2 border-black m-3 max-h-[380px] overflow-y-auto bg-white">
@@ -10327,23 +11268,40 @@ export default function App() {
                       <th className="border-r border-black p-2 w-28">약물성분</th>
                       <th className="border-r border-black p-2 w-28">약물 성능</th>
                       <th className="border-r border-black p-2 w-28">용도</th>
-                      <th className="p-2">처방코드</th>
+                      <th className="border-r border-black p-2">처방코드</th>
+                      <th className="p-2 w-14">관리</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {[
-                      { id: 'M001', name: 'Aspirin Tab. 100mg', ingredient: 'Aspirin', effect: '항혈소판제', usage: '혈전 예방', code: 'ASP100' },
-                      { id: 'M002', name: 'Metformin Tab. 500mg', ingredient: 'Metformin', effect: '혈당강하제', usage: '당뇨병 치료', code: 'MET500' },
-                      { id: 'M003', name: 'Lipitor Tab. 20mg', ingredient: 'Atorvastatin', effect: '고지혈증치료제', usage: '콜레스테롤 저하', code: 'LIP20' },
-                      { id: 'M004', name: 'Norvasc Tab. 5mg', ingredient: 'Amlodipine', effect: '칼슘채널차단제', usage: '고혈압 치료', code: 'NOR5' },
-                    ].filter(m => !patientSearchModalQuery || m.name.toLowerCase().includes(patientSearchModalQuery.toLowerCase()) || m.ingredient.toLowerCase().includes(patientSearchModalQuery.toLowerCase())).map((m, idx) => (
-                      <tr key={idx} className="border-b border-black hover:bg-blue-100 cursor-pointer">
+                    {allDrugs.filter(m => {
+                      const q = patientSearchModalQuery.toLowerCase();
+                      return !q ||
+                        m.id.toLowerCase().includes(q) ||
+                        m.name.toLowerCase().includes(q) ||
+                        m.ingredient.toLowerCase().includes(q) ||
+                        m.effect.toLowerCase().includes(q) ||
+                        m.usage.toLowerCase().includes(q) ||
+                        m.code.toLowerCase().includes(q);
+                    }).map((m) => (
+                      <tr key={m.id} className="border-b border-black hover:bg-blue-100">
                         <td className="border-r border-black p-2 font-bold">{m.id}</td>
                         <td className="border-r border-black p-2 font-bold text-left px-2">{m.name}</td>
                         <td className="border-r border-black p-2 text-left px-2">{m.ingredient}</td>
                         <td className="border-r border-black p-2">{m.effect}</td>
                         <td className="border-r border-black p-2">{m.usage}</td>
-                        <td className="p-2 font-mono">{m.code}</td>
+                        <td className="border-r border-black p-2 font-mono">{m.code}</td>
+                        <td className="p-1">
+                          {m.isCustom ? (
+                            <button
+                              onClick={() => handleDeleteDrug(m.id)}
+                              className="px-2 py-0.5 bg-red-100 border border-red-400 text-red-700 text-[11px] font-bold hover:bg-red-200"
+                            >
+                              삭제
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-gray-400">기본</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -10368,6 +11326,142 @@ export default function App() {
                   </tbody>
                 </table>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMemoModal && (
+        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 font-['Gulim','굴림',sans-serif]">
+          <div className="bg-[#f0f0f0] w-[780px] max-h-[85vh] border-2 border-black shadow-[8px_8px_0_0_rgba(0,0,0,1)] flex flex-col overflow-hidden">
+            <div style={{ backgroundColor: currentTheme.color }} className="text-white px-4 py-2 flex items-center justify-between border-b-2 border-black shrink-0">
+              <span className="font-bold text-sm">메모저장</span>
+              <button onClick={() => setShowMemoModal(false)} className="text-white hover:bg-black/20 px-2 py-0.5 font-bold text-xs rounded">✕</button>
+            </div>
+            <div className="p-4 flex gap-4 overflow-hidden flex-1">
+              {/* Left: Write Memo */}
+              <div className="w-1/2 flex flex-col gap-3 bg-white border-2 border-black p-3">
+                <div className="flex items-center justify-between border-b border-gray-300 pb-2">
+                  <span className="font-bold text-sm">{editingMemoId ? '메모 수정' : '새 메모 작성'}</span>
+                  {formData.name && (
+                    <span className="text-xs bg-gray-100 border border-gray-400 px-2 py-0.5 font-bold">
+                      {formData.name} ({formData.chartNo})
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={memoTitle}
+                  onChange={(e) => setMemoTitle(e.target.value)}
+                  placeholder="메모 제목을 입력하세요..."
+                  className="border-2 border-black px-2.5 py-1.5 text-sm font-bold focus:outline-none bg-white"
+                  spellCheck={false}
+                />
+                <textarea
+                  value={memoContent}
+                  onChange={(e) => setMemoContent(e.target.value)}
+                  placeholder="메모 내용을 자유롭게 작성하세요..."
+                  className="flex-1 min-h-[220px] border-2 border-black p-2.5 text-sm focus:outline-none resize-none bg-white"
+                  spellCheck={false}
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    value={memoAuthor}
+                    onChange={(e) => setMemoAuthor(e.target.value)}
+                    placeholder={`작성자 (기본: ${getCurrentAuthorName()})`}
+                    className="flex-1 border-2 border-black px-2 py-1 text-xs font-bold focus:outline-none bg-white"
+                    spellCheck={false}
+                  />
+                  <div className="flex gap-2 shrink-0">
+                    {editingMemoId && (
+                      <button
+                        onClick={() => {
+                          setEditingMemoId(null);
+                          setMemoTitle('');
+                          setMemoContent('');
+                          setMemoAuthor('');
+                        }}
+                        className="px-3 py-1.5 bg-gray-200 border border-black text-xs font-bold hover:bg-gray-300"
+                      >
+                        취소
+                      </button>
+                    )}
+                    <button
+                      onClick={handleSaveMemo}
+                      style={{ backgroundColor: currentTheme.color }}
+                      className="px-4 py-1.5 text-white border border-black text-xs font-bold hover:opacity-90"
+                    >
+                      {editingMemoId ? '수정 저장' : '메모 저장'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Saved Memos List */}
+              <div className="w-1/2 flex flex-col gap-2 bg-white border-2 border-black p-3 overflow-hidden">
+                <div className="flex items-center gap-2 border-b border-gray-300 pb-2 shrink-0">
+                  <span className="font-bold text-sm shrink-0">저장된 메모 ({savedMemos.length})</span>
+                  <input
+                    type="text"
+                    value={memoSearchQuery}
+                    onChange={(e) => setMemoSearchQuery(e.target.value)}
+                    placeholder="검색..."
+                    className="flex-1 border border-gray-400 px-2 py-1 text-xs focus:outline-none"
+                    spellCheck={false}
+                  />
+                </div>
+                <div className="flex-1 overflow-y-auto flex flex-col gap-2 pr-1">
+                  {savedMemos
+                    .filter(m => {
+                      const q = memoSearchQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        m.title.toLowerCase().includes(q) ||
+                        m.content.toLowerCase().includes(q) ||
+                        (m.patientName || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((memo) => (
+                      <div key={memo.id} className="border border-black p-2.5 bg-gray-50 flex flex-col gap-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-sm text-black break-all">{memo.title}</div>
+                          <div className="flex gap-1 shrink-0">
+                            <button
+                              onClick={() => {
+                                setEditingMemoId(memo.id);
+                                setMemoTitle(memo.title);
+                                setMemoContent(memo.content);
+                                setMemoAuthor(memo.author || '');
+                              }}
+                              className="px-2 py-0.5 bg-gray-200 border border-gray-500 text-[11px] font-bold hover:bg-gray-300"
+                            >
+                              수정
+                            </button>
+                            <button
+                              onClick={() => handleDeleteMemo(memo.id)}
+                              className="px-2 py-0.5 bg-red-100 border border-red-400 text-red-700 text-[11px] font-bold hover:bg-red-200"
+                            >
+                              삭제
+                            </button>
+                          </div>
+                        </div>
+                        <div className="text-xs text-gray-800 whitespace-pre-wrap break-all max-h-24 overflow-y-auto">
+                          {memo.content}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-gray-500 border-t border-gray-200 pt-1">
+                          <span>{memo.patientName ? `${memo.patientName} (${memo.chartNo})` : '일반 메모'}</span>
+                          <span>{memo.author} · {memo.updatedAt}</span>
+                        </div>
+                      </div>
+                    ))}
+                  {savedMemos.length === 0 && (
+                    <div className="flex-1 flex items-center justify-center text-gray-400 text-xs py-12">
+                      저장된 메모가 없습니다.
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -10712,11 +11806,25 @@ const PrintForm = ({ patient, type }: { patient: Patient, type: TabType }) => {
                       </div>
                     ))}
                     <div className="mt-4 pt-4 border-t-2 border-black italic">{currentNote}</div>
+                    {type === 'admission' && (patient.soapBoxes || []).map((b, i) => (
+                      <div key={b.id || i} className="mt-4 pt-4 border-t border-gray-400">
+                        <div className="font-bold text-xs text-gray-500 mb-1">SOAP #{i + 2}</div>
+                        <div>{b.content}</div>
+                      </div>
+                    ))}
                   </div>
                 </div>
                 <div className="w-1/2 p-4">
                   <div className="font-bold text-center border-b-2 border-black mb-4 pb-1">EXAM</div>
-                  <div className="text-sm whitespace-pre-wrap">{currentExam}</div>
+                  <div className="text-sm whitespace-pre-wrap">
+                    {currentExam}
+                    {type === 'admission' && (patient.examBoxes || []).map((b, i) => (
+                      <div key={b.id || i} className="mt-4 pt-4 border-t border-gray-400">
+                        <div className="font-bold text-xs text-gray-500 mb-1">EXAM #{i + 2}</div>
+                        <div>{b.content}</div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
 
